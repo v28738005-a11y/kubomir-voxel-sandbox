@@ -27,7 +27,8 @@ assert.match(game, /simAccumulator=0;frameConsecutiveErrors=0;last=performance\.
 assert.match(game, /ready=false;startWorld\(t\?strHash\(t\):\(Math\.random\(\)\*2147483647\)\|0,null\)/);
 assert.match(game, /pcx=Math\.floor\(spawn\.x\)>>4;pcz=Math\.floor\(spawn\.z\)>>4/);
 assert.doesNotMatch(game, /pcx=Math\.floor\(cx\)>>4;pcz=Math\.floor\(cz\)>>4/);
-assert.match(game, /const R=state==='menu'&&!ready\?Math\.max\(rd\+1,5\):rd\+1/);
+assert.match(game, /const bootstrap=state==='menu'&&!ready/);
+assert.match(game, /const R=bootstrap\\?2:rd\\+1/);
 assert.match(game, /frameCpuMs<48\|\|state==='menu'&&!ready/);
 assert.match(game, /while\(steps<32&&performance\.now\(\)-started<Math\.max\(1,gBudget\)\)/);
 assert.match(game, /\*genChunkSteps\(cx,cz\)/);
