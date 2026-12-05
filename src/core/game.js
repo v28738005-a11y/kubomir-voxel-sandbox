@@ -11,6 +11,8 @@ const CS=16,H=192,SEA=48,CH=CS*CS*H;
 // treated as a coarse hint, with a conservative fallback.
 const DEVICE_MEMORY_GB=Number.isFinite(navigator.deviceMemory)?navigator.deviceMemory:4;
 const MAX_RENDER_DISTANCE=DEVICE_MEMORY_GB<=2?4:DEVICE_MEMORY_GB<=4?6:8;
+// Conservative default framebuffer budget: voxel scenes can retain many chunk meshes.
+const MAX_DEVICE_PIXEL_RATIO=DEVICE_MEMORY_GB<=2?1:DEVICE_MEMORY_GB<=4?1.1:1.25;
 const clampRenderDistance=value=>Math.max(3,Math.min(MAX_RENDER_DISTANCE,Math.floor(Number(value)||6)));
 const ID={AIR:0,GRASS:1,DIRT:2,STONE:3,COBBLE:4,LOG:5,LEAVES:6,PLANKS:7,SAND:8,WATER:9,GLASS:10,BRICK:11,COAL:12,IRON:13,BEDROCK:14,SNOW:15,GLOW:16,GRAVEL:17,WOOLW:18,WOOLR:19,WOOLB:20,TALL:21,FLOWR:22,FLOWY:23,
   CACTUS:24,SANDSTONE:25,SLOG:26,SLEAVES:27,BLOG:28,BLEAVES:29,ICE:30,GOLD:31,DIAMOND:32,LAVA:33,CRAFT:34,FURNACE:35,FURNACE_ON:36,TORCH:37,SNOWB:38,IRONB:39,GOLDB:40,DIAMONDB:41,COALB:42,STONEBR:43,CHEST:44,TNT:45,BED:46,FARM:47,WHEAT0:48,WHEAT1:49,WHEAT2:50,WHEAT3:51,REDSAND:52,TERRA_O:53,TERRA_W:54,TERRA_R:55,TERRA_Y:56,TERRA_B:57,MOSSC:58,GRANITE:59,ANDESITE:60,DEEPSLATE:61,MUSHR:62,TULIP:63,ORCHID:64,FERN:65,JLEAVES:66,JLOG:67,CRYSTAL:68,COPPER:69,STAIRP:70,STAIRC:74,FENCE:78,DOORL:79,DOORH:87,OBSIDIAN:220,NETHERRACK:221,SOUL_SAND:222,QUARTZ_ORE:223,NETHER_BRICK:224,BLACKSTONE:225,GLOWSTONE:226,NETHER_PORTAL:227,BASALT:228,SHROOMLIGHT:229,QUARTZ_BLOCK:230,MYCELIUM:95,
@@ -3111,8 +3113,8 @@ if(ICON_AUDIT_MODE){
 /* ================= THREE: сцена, шейдер, небо ================= */
 const $=id=>document.getElementById(id);
 const canvas=$('c'),app=$('app');
-const renderer=new THREE.WebGLRenderer({canvas:canvas,antialias:true,powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));
+const renderer=new THREE.WebGLRenderer({canvas:canvas,antialias:false,powerPreference:'default',alpha:false,depth:true,stencil:false,preserveDrawingBuffer:false,failIfMajorPerformanceCaveat:false});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,MAX_DEVICE_PIXEL_RATIO));
 renderer.autoClear=false;
 // v6: меньше работы GPU по умолчанию
 try{renderer.shadowMap.enabled=false;}catch(e){}
@@ -4884,9 +4886,10 @@ function stream(cx,cz,gBudget,mBudget){
   const slow=fps<28,verySlow=fps<20;
   if(verySlow){gBudget=Math.min(gBudget,3);mBudget=Math.min(mBudget,4);}
   else if(slow){gBudget=Math.min(gBudget,4);mBudget=Math.min(mBudget,6);}
-  const key=cx+','+cz+','+rd;
+  const bootstrap=state==='menu'&&!ready;
+  const key=cx+','+cz+','+rd+','+(bootstrap?'bootstrap':'stream');
   if(key!==lastKey){
-    lastKey=key;order=[];const R=state==='menu'&&!ready?Math.max(rd+1,5):rd+1;
+    lastKey=key;order=[];const R=bootstrap?2:rd+1;
     for(let dz=-R;dz<=R;dz++)for(let dx=-R;dx<=R;dx++){const d=dx*dx+dz*dz;if(d<=R*R+1)order.push([dx,dz,d]);}
     order.sort((a,b)=>a[2]-b[2]);
     const removeChunks=[];
@@ -4958,8 +4961,10 @@ function stream(cx,cz,gBudget,mBudget){
   }
 }
 function readyCount(){
+  // A 3x3 generated neighborhood is enough to build the central spawn mesh.
+  // Far chunks are streamed after entering the world instead of blocking startup.
   let n=0;const sx=Math.floor(spawn.x)>>4,sz=Math.floor(spawn.z)>>4;
-  for(let dz=-2;dz<=2;dz++)for(let dx=-2;dx<=2;dx++){const c=world.chunks.get(K(sx+dx,sz+dz));if(c&&c.meshed)n++;}
+  for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++)if(world.chunks.has(K(sx+dx,sz+dz)))n++;
   return n;
 }
 
@@ -4972,6 +4977,7 @@ function findSpawn(w){
   return {x:.5,y:SEA+12,z:.5};
 }
 function startWorld(sd,saved){
+  ready=false;
   stopFishing();pearlCooldown=0;
   lastSafePlayerState=null;lastPhysicsErrorReport='';
   if(world){for(const c of world.chunks.values())disposeChunkMesh(c);}
@@ -5049,6 +5055,7 @@ function startWorld(sd,saved){
   }
   setFly(false);invDirty=true;statDirty=true;
   $('bPlay').disabled=true;$('bNew').disabled=true;$('bPlay').textContent='Создаю мир…';$('loadBar').style.width='0%';
+  const progress=$('loadProgressText');if(progress)progress.textContent='Подготовка мира: 0/9 чанков';
   const lcw=$('loadCubeWrap');if(lcw)lcw.classList.add('on');
   const tips=['Совет: факелы отпугивают монстров','Совет: удочка ловит у воды','Совет: зелья — миска + ингредиент','Совет: волки злятся стаей','Совет: седло нужно для лошади'];
   const lt=$('loadTip');if(lt)lt.textContent=tips[(Math.random()*tips.length)|0];
@@ -7119,6 +7126,7 @@ function filterCreative(q){
 
 /* ---------- состояния ---------- */
 function enterPlay(){
+  if(!ready){showMsg('Мир ещё готовится. Подождите завершения загрузки.');return;}
   audioInit();show('menu',false);show('pause',false);show('inv',false);
   if(P.dead){state='dead';show('hud',false);show('dead',true);show('touch',false);return;}
   state='play';show('dead',false);show('hud',true);show('touch',IS_TOUCH);
@@ -7677,7 +7685,7 @@ function resize(){
 }
 let appliedQuality=null;
 function applyQuality(){
-  const cap=quality===1?1:quality===2?1.25:1.75;
+  const cap=Math.min(quality===1?1:quality===2?1.1:1.25,MAX_DEVICE_PIXEL_RATIO);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,cap));
   // WebGL antialias is fixed when the context is created; it is enabled there.
   resize();
@@ -7693,7 +7701,7 @@ let dynamicScale=1,dynamicResolutionT=0;
 function updateDynamicResolution(dt){
   if(!IS_TOUCH)return;dynamicResolutionT+=dt;if(dynamicResolutionT<1.5)return;dynamicResolutionT=0;
   const next=fps<43?Math.max(.65,dynamicScale-.08):fps>57?Math.min(1,dynamicScale+.04):dynamicScale;
-  if(next!==dynamicScale){dynamicScale=next;const cap=quality===1?1:quality===2?1.25:1.75;renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,cap)*dynamicScale);}
+  if(next!==dynamicScale){dynamicScale=next;const cap=Math.min(quality===1?1:quality===2?1.1:1.25,MAX_DEVICE_PIXEL_RATIO);renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,cap)*dynamicScale);}
 }
 let last=performance.now(),fps=60,fpsA=0,fpsN=0,fpsT=0,menuYaw=0,autoSave=0,ready=false,biomeT=0,biomeHide=0,simAccumulator=0,frameCpuMs=0;
 let frameStage='boot',frameIndex=0,frameSafeNotice=null;
@@ -7841,8 +7849,17 @@ function frameBody(now){
   }
   frameStage='chunk-stream';guardedFrameTask('chunk-stream',()=>stream(pcx,pcz,state==='menu'?10:5,state==='menu'?14:7),null);
   if(state==='menu'&&!ready){
-    const n=readyCount();$('loadBar').style.width=Math.round(n/25*100)+'%';
-    if(n>=25){ready=true;$('bPlay').disabled=false;$('bNew').disabled=false;$('bPlay').textContent=loadSave()?'Продолжить мир':'Играть';$('loadBar').style.width='100%';const lcw=$('loadCubeWrap');if(lcw)lcw.classList.remove('on');}
+    const n=readyCount(),sx=Math.floor(spawn.x)>>4,sz=Math.floor(spawn.z)>>4,center=world.chunks.get(K(sx,sz));
+    $('loadBar').style.width=Math.round(n/9*100)+'%';
+    const progress=$('loadProgressText');if(progress)progress.textContent='Подготовка мира: '+n+'/9 чанков';
+    // Do not wait for the full render distance: the central chunk is safe once
+    // its complete 3x3 data neighborhood exists and its own mesh is built.
+    if(n>=9&&center&&center.meshed){
+      ready=true;$('bPlay').disabled=false;$('bNew').disabled=false;
+      $('bPlay').textContent=loadSave()?'Продолжить мир':'Играть';$('loadBar').style.width='100%';
+      if(progress)progress.textContent='Мир готов. Можно играть.';
+      const lcw=$('loadCubeWrap');if(lcw)lcw.classList.remove('on');
+    }
   }
   if(sim){
     // Fixed 60 Hz player/physics step with a bounded accumulator.
@@ -8064,6 +8081,7 @@ function refreshTexturesAfterContextRestore(){
 }
 canvas.addEventListener('webglcontextlost',function(e){
   e.preventDefault();frameRecovery=true;simAccumulator=0;
+  recordLocalError('WebGL context lost — ожидание автоматического восстановления','webgl-context',0,0);
   showRuntimeRecovery(new Error('WebGL context lost — ожидание автоматического восстановления'),'webgl-context');
 });
 canvas.addEventListener('webglcontextrestored',function(){
@@ -8305,6 +8323,12 @@ function enrichRegisteredBlockTextures(){
 }
 const kubomirVisualReport=enrichRegisteredBlockTextures();
 window.KubomirVisualAudit=Object.freeze({report:Object.freeze(kubomirVisualReport),runIcons:auditIconRegistry});
+window.KubomirStartupAudit=Object.freeze({snapshot:function(){
+  const sx=world?Math.floor(spawn.x)>>4:0,sz=world?Math.floor(spawn.z)>>4:0,center=world&&world.chunks.get(K(sx,sz));
+  let spawnMeshes=0;if(world)for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){const c=world.chunks.get(K(sx+dx,sz+dz));if(c&&c.meshed)spawnMeshes++;}
+  let contextLost=false;try{const gl=renderer.getContext();contextLost=!!(gl&&gl.isContextLost&&gl.isContextLost());}catch(e){contextLost=true;}
+  return {ready:ready,state:state,dimension:dimension,seed:seed,chunks:world?world.chunks.size:0,spawnChunks:world?readyCount():0,spawnMeshes:spawnMeshes,centerMeshed:!!(center&&center.meshed),webglContextLost:contextLost,rendererSize:{width:renderer.domElement.width,height:renderer.domElement.height}};
+}});
 
 initStorage().catch(function(e){console.warn('storage',e);}).then(async function(){if(window.KubomirV8&&window.KubomirV8.backupLegacySave)await window.KubomirV8.backupLegacySave();boot();});
 }
