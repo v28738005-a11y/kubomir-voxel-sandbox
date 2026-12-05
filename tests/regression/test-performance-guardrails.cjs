@@ -20,6 +20,8 @@ assert.match(game, /refreshTexturesAfterContextRestore\(\)/);
 assert.match(game, /frameRecovery=false/);
 assert.match(game, /simAccumulator=0;frameConsecutiveErrors=0;last=performance\.now\(\)/);
 assert.match(game, /ready=false;startWorld\(t\?strHash\(t\):\(Math\.random\(\)\*2147483647\)\|0,null\)/);
+assert.match(game, /pcx=Math\.floor\(spawn\.x\)>>4;pcz=Math\.floor\(spawn\.z\)>>4/);
+assert.doesNotMatch(game, /pcx=Math\.floor\(cx\)>>4;pcz=Math\.floor\(cz\)>>4/);
 assert.match(game, /while\(steps<32&&performance\.now\(\)-started<Math\.max\(1,gBudget\)\)/);
 assert.match(game, /\*genChunkSteps\(cx,cz\)/);
 assert.match(game, /const result=job\.iterator\.next\(\)/);
