@@ -7995,13 +7995,15 @@ function frameBody(now){
   hand.position.y-=swapT*swapT*.55;hand.position.x+=Math.cos(P.bob)*.012*bobK;hand.rotation.x-=swapT*.6;
   if(bowT>0){hand.position.x-=bowT*.12;hand.position.z+=bowT*.15;hand.rotation.y-=bowT*.5;}
   if(debugOn)$('dbg').textContent='XYZ '+P.x.toFixed(1)+' '+P.y.toFixed(1)+' '+P.z.toFixed(1)+'\nЧанк '+pcx+' '+pcz+'\nБиом '+BNAME[biomeNow]+'\nFPS '+fps.toFixed(0)+' / CPU '+frameCpuMs.toFixed(1)+' ms\nЧанки '+world.chunks.size+' · dirty '+world.dirty.size+'\nМобы '+mobs.length+' · предметы '+ents.length+'\nИзменений '+world.mods.size+' · pad '+(gamepadInput.active?'on':'off')+' · scale '+dynamicScale.toFixed(2)+'\nЗерно '+seed;
-  frameStage='webgl-render';
-  const renderResult=guardedFrameTask('webgl-render',()=>{
-    renderer.clear();
-    // Sky pass, затем мир; очищается только depth между проходами.
-    renderer.render(skyScene,skyCamera);renderer.clearDepth();renderer.render(scene,camera);
-    if(sim||state==='pause'){renderer.clearDepth();renderer.render(handScene,handCam);}
-  },null);
+  if(!frameRecovery){
+    frameStage='webgl-render';
+    guardedFrameTask('webgl-render',()=>{
+      renderer.clear();
+      // Sky pass, затем мир; очищается только depth между проходами.
+      renderer.render(skyScene,skyCamera);renderer.clearDepth();renderer.render(scene,camera);
+      if(sim||state==='pause'){renderer.clearDepth();renderer.render(handScene,handCam);}
+    },null);
+  }
   frameCpuMs=performance.now()-frameStart;
 }
 let frameConsecutiveErrors=0,frameRecovery=false;
@@ -8025,7 +8027,8 @@ function showRuntimeRecovery(err,stage){
 }
 function frame(now){
   requestAnimationFrame(frame);
-  if(frameRecovery)return;
+  // Keep CPU-side world streaming and loading progress alive while WebGL is lost.
+  // Rendering is gated separately below; the context-restored handler resumes it.
   frameIndex++;
   try{
     frameStage='frame-body';frameBody(now);frameConsecutiveErrors=0;
