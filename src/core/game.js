@@ -8010,8 +8010,9 @@ function showRuntimeRecovery(err,stage){
   box=document.createElement('div');box.id='runtimeRecovery';
   box.style.cssText='position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:100000;background:rgba(48,28,8,.96);color:#fff1d5;display:flex;align-items:center;justify-content:center;padding:12px 14px;border:2px solid #e6a43b;max-width:min(94vw,720px);font:13px/1.45 monospace;text-align:left;box-shadow:0 4px 20px #0009;';
   const inner=document.createElement('div');
-  const title=document.createElement('strong');title.textContent='Ошибка кадра перехвачена — игра продолжает работу';
-  const detail=document.createElement('p');detail.style.cssText='margin:5px 0;';detail.textContent='Этап: '+String(stage||'unknown')+'. Ошибка сохранена локально; основной игровой цикл продолжит работу.';
+  const isContextLoss=stage==='webgl-context';
+  const title=document.createElement('strong');title.textContent=isContextLoss?'Потерян графический контекст WebGL':'Ошибка кадра перехвачена — игра продолжает работу';
+  const detail=document.createElement('p');detail.style.cssText='margin:5px 0;';detail.textContent=isContextLoss?'Графика временно остановлена. Браузер пытается восстановить WebGL; при успехе игра продолжится автоматически.':'Этап: '+String(stage||'unknown')+'. Ошибка сохранена локально; основной игровой цикл продолжит работу.';
   const errText=document.createElement('p');errText.style.cssText='opacity:.8;font-size:11px;word-break:break-word;margin:4px 0;';errText.textContent=String(err&&err.message||err||'Unknown error').slice(0,240);
   const actions=document.createElement('div');actions.style.cssText='display:flex;gap:6px;flex-wrap:wrap;';
   const btn=document.createElement('button');btn.className='btn sm';btn.textContent=stage==='webgl-context'?'Перезагрузить вкладку':'Скрыть';
@@ -8041,9 +8042,39 @@ function frame(now){
     }
   }
 }
+function refreshTexturesAfterContextRestore(){
+  const refreshed=new Set();
+  const markTexture=value=>{
+    if(Array.isArray(value)){for(const entry of value)markTexture(entry);return;}
+    if(value&&value.isTexture&&!refreshed.has(value)){refreshed.add(value);value.needsUpdate=true;}
+  };
+  [scene,skyScene,handScene].forEach(root=>root.traverse(object=>{
+    const materials=Array.isArray(object.material)?object.material:[object.material];
+    materials.forEach(material=>{
+      if(!material)return;
+      Object.keys(material).forEach(key=>markTexture(material[key]));
+      if(material.uniforms)Object.keys(material.uniforms).forEach(key=>markTexture(material.uniforms[key]&&material.uniforms[key].value));
+    });
+  }));
+  Object.keys(itemTexCache).forEach(key=>markTexture(itemTexCache[key]));
+}
 canvas.addEventListener('webglcontextlost',function(e){
-  e.preventDefault();frameRecovery=true;
-  showRuntimeRecovery(new Error('WebGL context lost — перезагрузите вкладку'),'webgl-context');
+  e.preventDefault();frameRecovery=true;simAccumulator=0;
+  showRuntimeRecovery(new Error('WebGL context lost — ожидание автоматического восстановления'),'webgl-context');
+});
+canvas.addEventListener('webglcontextrestored',function(){
+  try{
+    const gl=renderer.getContext();
+    if(!gl||(typeof gl.isContextLost==='function'&&gl.isContextLost()))throw new Error('WebGL context is still unavailable after restore');
+    refreshTexturesAfterContextRestore();
+    resize();
+    simAccumulator=0;frameConsecutiveErrors=0;last=performance.now();
+    frameRecovery=false;
+    const box=document.getElementById('runtimeRecovery');if(box)box.remove();
+  }catch(err){
+    frameRecovery=true;
+    showRuntimeRecovery(err,'webgl-context');
+  }
 });
 /* v5: removed cursorBusy */
 
