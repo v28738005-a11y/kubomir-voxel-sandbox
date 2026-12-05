@@ -14,6 +14,12 @@ assert.match(game, /\(c\.cx-cx\)\*\(c\.cx-cx\)\+\(c\.cz-cz\)\*\(c\.cz-cz\)>\(rd\
 assert.match(game, /addEventListener\('resize',\(\)=>\{resize\(\);\}\)/);
 assert.doesNotMatch(game, /addEventListener\('resize',\(\)=>\{applyQuality\(\);\}\)/);
 assert.match(game, /antialias:true/);
+assert.match(game, /canvas\.addEventListener\('webglcontextlost'/);
+assert.match(game, /canvas\.addEventListener\('webglcontextrestored'/);
+assert.match(game, /refreshTexturesAfterContextRestore\(\)/);
+assert.match(game, /frameRecovery=false/);
+assert.match(game, /simAccumulator=0;frameConsecutiveErrors=0;last=performance\.now\(\)/);
+assert.match(game, /ready=false;startWorld\(t\?strHash\(t\):\(Math\.random\(\)\*2147483647\)\|0,null\)/);
 assert.match(game, /while\(steps<32&&performance\.now\(\)-started<Math\.max\(1,gBudget\)\)/);
 assert.match(game, /\*genChunkSteps\(cx,cz\)/);
 assert.match(game, /const result=job\.iterator\.next\(\)/);
