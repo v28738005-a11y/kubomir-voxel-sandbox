@@ -15,6 +15,7 @@ const checks = [
   ['integration: adventure systems', 'tests/regression/test-v9-module.cjs'],
   ['world: fluids, lighting and structure polish', 'tests/regression/test-world-polish.cjs'],
   ['performance: chunk memory and resize guardrails', 'tests/regression/test-performance-guardrails.cjs'],
+  ['startup: prepared spawn chunks and WebGL budget', 'tests/regression/test-startup-flow.cjs'],
   ['regression: content registries and saves', 'tests/regression/test-v8-module.cjs'],
   ['regression: End and Aether portals', 'tests/regression/test-end-portal.cjs'],
   ['regression: fishing and End encounters', 'tests/regression/test-end-fishing.cjs'],
