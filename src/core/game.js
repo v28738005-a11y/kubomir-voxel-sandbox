@@ -4886,7 +4886,7 @@ function stream(cx,cz,gBudget,mBudget){
   else if(slow){gBudget=Math.min(gBudget,4);mBudget=Math.min(mBudget,6);}
   const key=cx+','+cz+','+rd;
   if(key!==lastKey){
-    lastKey=key;order=[];const R=rd+1;
+    lastKey=key;order=[];const R=state==='menu'&&!ready?Math.max(rd+1,5):rd+1;
     for(let dz=-R;dz<=R;dz++)for(let dx=-R;dx<=R;dx++){const d=dx*dx+dz*dz;if(d<=R*R+1)order.push([dx,dz,d]);}
     order.sort((a,b)=>a[2]-b[2]);
     const removeChunks=[];
@@ -4911,7 +4911,7 @@ function stream(cx,cz,gBudget,mBudget){
   if(activeChunkJob&&(activeChunkJob.world!==world||(activeChunkJob.cx-cx)*(activeChunkJob.cx-cx)+(activeChunkJob.cz-cz)*(activeChunkJob.cz-cz)>(rd+2)*(rd+2))){
     activeChunkJob.world._streamJobs.delete(activeChunkJob.key);activeChunkJob=null;
   }
-  if(!activeChunkJob&&frameCpuMs<48&&nowMs-lastChunkGenAt>=genInterval){
+  if(!activeChunkJob&&(frameCpuMs<48||state==='menu'&&!ready)&&nowMs-lastChunkGenAt>=genInterval){
     for(const o of order){
       const x=cx+o[0],z=cz+o[1],k=K(x,z);
       if(world.chunks.has(k))continue;

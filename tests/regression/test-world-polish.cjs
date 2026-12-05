@@ -59,7 +59,7 @@ assert(game.includes('function collectFluidPool(')&&game.includes('while(head<qu
 assert(game.includes("$('invMain').classList.remove('hidden');$('secMain').classList.remove('hidden');")&&game.includes("secMain').textContent=cre?'ИНВЕНТАРЬ'"),'creative mode keeps the player inventory visible');
 for(const t of ["['all','Все']","['blocks','Блоки']","['items','Предметы']","['nature','Природа']","['nether','Незер']","['dimensions','Измерения']","['equipment','Снаряжение']"])assert(game.includes(t),`creative inventory tab missing ${t}`);
 assert(/id="rd" min="3" max="8"/.test(html),'render-distance slider exposes a safe maximum');
-assert(game.includes('rd=clampRenderDistance(saved.settings.rd)')&&game.includes('const R=rd+1')&&game.includes('const cameraFar=Math.max(520,rd*16+112)'),'device-clamped render distance reaches load and camera distance');
+assert(game.includes('rd=clampRenderDistance(saved.settings.rd)')&&/const R=state==='menu'&&!ready\?Math.max\(rd\+1,5\):rd\+1/.test(game)&&game.includes('const cameraFar=Math.max(520,rd*16+112)'),'device-clamped render distance reaches load and camera distance');
 assert(!/#inv\.creativeMode #secMain[^\n]*display:none/.test(css),'creative CSS does not hide inventory');
 
 console.log(JSON.stringify({
