@@ -1,0 +1,69 @@
+{
+  "release": "12.3.0",
+  "date": "2026-11-16",
+  "status": "passed_with_visual_test_limitation",
+  "syntax": {
+    "src/core/game.js": "passed",
+    "src/content/registries-expansion.js": "passed",
+    "src/systems/adventure.js": "passed"
+  },
+  "automatedSuites": {
+    "test-v10-content.cjs": {
+      "status": "passed",
+      "dungeonBlueprints": 12,
+      "bedOrientations": 4,
+      "bedTwoBlocks": true,
+      "pairBreaking": true,
+      "respawnClearsOnBreak": true,
+      "rejectsWater": true,
+      "requiresTwoSupports": true,
+      "lowerStructureSpawnRates": true,
+      "widerStructureRegions": true,
+      "livingWorldAndMapFog": true
+    },
+    "test-runtime-mechanics.cjs": {
+      "status": "passed",
+      "stationInterfacesOpened": 12,
+      "stationCraftScenarios": 15,
+      "potionRecipes": 28,
+      "enchantmentBooks": 32,
+      "decorPlacementItems": 40,
+      "coloredFamilies": 7,
+      "allStationActions": true,
+      "allBrewingRecipes": true,
+      "allEnchantmentBooks": true,
+      "inventoryOverflowSafe": true,
+      "shieldAndCurseScenarios": true,
+      "bowPenetrationAndBurning": true,
+      "creativeRewardGating": true,
+      "persistentResearchAndWaypoints": true
+    },
+    "test-v11-dungeons.cjs": {
+      "status": "passed",
+      "uniqueDungeonBlueprints": 12,
+      "dungeonsPerDimension": {
+        "overworld": 3,
+        "nether": 3,
+        "end": 3,
+        "aether": 3
+      },
+      "deterministicPlacement": true,
+      "v10DungeonMigration": true,
+      "threeChestsPerBlueprint": true
+    },
+    "test-v9-module.cjs": "passed",
+    "test-world-polish.cjs": "passed",
+    "test-v8-module.cjs": "passed",
+    "test-end-portal.cjs": "passed",
+    "test-end-fishing.cjs": "passed"
+  },
+  "visualWebGLPlaytest": {
+    "status": "not_confirmed",
+    "note": "HTTP server returned 200 for the entry page, but the headless Chromium page-dump run did not finish in this environment. This report does not claim a full visual or long-session browser test."
+  },
+  "knownBoundaries": [
+    "Automated runtime tests use a simulated DOM/runtime harness and do not replace manual gameplay testing.",
+    "Three.js is loaded from a CDN, so offline startup is not guaranteed.",
+    "Mobile performance and long-duration play sessions have not been fully validated."
+  ]
+}

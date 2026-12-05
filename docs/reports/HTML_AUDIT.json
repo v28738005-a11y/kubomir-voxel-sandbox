@@ -1,0 +1,41 @@
+{
+  "project": "Kubomir",
+  "sourceVersion": "12.5.0",
+  "registryVersion": "12.5.0",
+  "adventureVersion": "12.5.0",
+  "versionConsistent": true,
+  "audit": "organized-source-tree",
+  "entry": "index.html",
+  "localReferences": [
+    "./assets/styles/main.css",
+    "./src/content/registries-expansion.js",
+    "./src/systems/adventure.js",
+    "./src/core/game.js"
+  ],
+  "missingLocalReferences": [],
+  "requiredPaths": [
+    "src/core/game.js",
+    "src/content/registries-expansion.js",
+    "src/systems/adventure.js",
+    "assets/styles/main.css",
+    "assets/reference/dungeon-concept-sheet.png",
+    "tests/regression",
+    "tests/tools",
+    "docs/reports"
+  ],
+  "missingRequiredPaths": [],
+  "actualLocalScripts": [
+    "./src/content/registries-expansion.js",
+    "./src/systems/adventure.js",
+    "./src/core/game.js"
+  ],
+  "expectedScriptOrder": [
+    "./src/content/registries-expansion.js",
+    "./src/systems/adventure.js",
+    "./src/core/game.js"
+  ],
+  "correctScriptOrder": true,
+  "legacyFoldersRemoved": true,
+  "markdownFilesChecked": 22,
+  "brokenMarkdownLinks": []
+}

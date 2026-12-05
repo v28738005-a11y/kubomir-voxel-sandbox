@@ -1,0 +1,26 @@
+{
+  "release": "8.2.1",
+  "checks": {
+    "game_js_syntax": "PASS",
+    "expansion_js_syntax": "PASS",
+    "vegetation_support_pass_present": "PASS",
+    "double_tall_grass_support_preserved": "PASS",
+    "aquatic_plant_exception_present": "PASS",
+    "player_plant_placement_requires_dry_solid_support": "PASS",
+    "fluid_source_registration": "PASS",
+    "downward_gravity_flow": "PASS",
+    "horizontal_level_decay": "PASS",
+    "source_persistence": "PASS",
+    "unsupported_flow_retraction": "PASS",
+    "natural_liquid_activation_when_exposed": "PASS",
+    "water_lava_reaction": "PASS",
+    "fluid_work_budget": 160,
+    "max_active_fluid_cells": 12000,
+    "legacy_v8_content_regression_suite": "PASS"
+  },
+  "limitations": [
+    "No full interactive browser/WebGL playthrough was completed in this environment.",
+    "Fluid simulation is discrete voxel simulation, not GPU hydrodynamics.",
+    "Fluid surface mesh still uses the existing block-level geometry; partial-height surfaces and splash effects remain future work."
+  ]
+}

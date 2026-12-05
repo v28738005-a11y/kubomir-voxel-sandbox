@@ -1,0 +1,22 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const root = path.resolve(__dirname, '../..');
+const game = fs.readFileSync(path.join(root, 'src/core/game.js'), 'utf8');
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+
+assert.match(game, /const DEVICE_MEMORY_GB=Number\.isFinite\(navigator\.deviceMemory\)/);
+assert.match(game, /MAX_RENDER_DISTANCE=DEVICE_MEMORY_GB<=2\?4:DEVICE_MEMORY_GB<=4\?6:8/);
+assert.match(game, /const clampRenderDistance=value=>Math\.max\(3,Math\.min\(MAX_RENDER_DISTANCE/);
+assert.match(game, /rd=clampRenderDistance\(saved\.settings\.rd\)/);
+assert.match(game, /\$\('rd'\)\.max=String\(MAX_RENDER_DISTANCE\)/);
+assert.match(game, /\(c\.cx-cx\)\*\(c\.cx-cx\)\+\(c\.cz-cz\)\*\(c\.cz-cz\)>\(rd\+2\)\*\(rd\+2\)/);
+assert.match(game, /addEventListener\('resize',\(\)=>\{resize\(\);\}\)/);
+assert.doesNotMatch(game, /addEventListener\('resize',\(\)=>\{applyQuality\(\);\}\)/);
+assert.match(game, /antialias:true/);
+assert.match(game, /while\(steps<32&&performance\.now\(\)-started<Math\.max\(1,gBudget\)\)/);
+assert.match(game, /\*genChunkSteps\(cx,cz\)/);
+assert.match(game, /const result=job\.iterator\.next\(\)/);
+assert.match(html, /id="rd" min="3" max="8"/);
+assert.doesNotMatch(html, /до 32/);
+console.log('Performance guardrails passed: device-aware render-distance cap, circular cache eviction, resize isolation and fixed WebGL antialias context.');

@@ -1,0 +1,16 @@
+# Local/editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Logs and temporary output
+*.log
+npm-debug.log*
+
+# Local test artifacts
+coverage/
+playwright-report/
+test-results/

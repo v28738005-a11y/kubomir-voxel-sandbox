@@ -1,0 +1,138 @@
+{
+  "release": "12.5.0",
+  "dungeonBlueprints": 12,
+  "entrancePassages": true,
+  "threeChestsPerBlueprint": true,
+  "chestBlocksAndContainersVerified": true,
+  "chestHeightsInRange": true,
+  "v10DungeonMigration": true,
+  "deterministicSitePlacement": true,
+  "byDimension": {
+    "overworld": 3,
+    "nether": 3,
+    "end": 3,
+    "aether": 3
+  },
+  "structures": [
+    {
+      "name": "Древний склеп",
+      "dimension": "overworld",
+      "blocks": 4577,
+      "chests": 3,
+      "chestYRange": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Затерянная библиотека",
+      "dimension": "overworld",
+      "blocks": 5697,
+      "chests": 3,
+      "chestYRange": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Подземный лабиринт",
+      "dimension": "overworld",
+      "blocks": 6727,
+      "chests": 3,
+      "chestYRange": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Огненная кузница",
+      "dimension": "nether",
+      "blocks": 7596,
+      "chests": 3,
+      "chestYRange": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Казармы пиглинов",
+      "dimension": "nether",
+      "blocks": 8118,
+      "chests": 3,
+      "chestYRange": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Храм душ",
+      "dimension": "nether",
+      "blocks": 7397,
+      "chests": 3,
+      "chestYRange": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Обсерватория пустоты",
+      "dimension": "end",
+      "blocks": 10414,
+      "chests": 3,
+      "chestYRange": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Цитадель дракона",
+      "dimension": "end",
+      "blocks": 11923,
+      "chests": 3,
+      "chestYRange": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Мосты бездны",
+      "dimension": "end",
+      "blocks": 7626,
+      "chests": 3,
+      "chestYRange": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Небесный храм",
+      "dimension": "aether",
+      "blocks": 11355,
+      "chests": 3,
+      "chestYRange": [
+        0,
+        2
+      ]
+    },
+    {
+      "name": "Сад кристаллов",
+      "dimension": "aether",
+      "blocks": 10510,
+      "chests": 3,
+      "chestYRange": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Башня ветров",
+      "dimension": "aether",
+      "blocks": 11594,
+      "chests": 3,
+      "chestYRange": [
+        2,
+        12
+      ]
+    }
+  ]
+}

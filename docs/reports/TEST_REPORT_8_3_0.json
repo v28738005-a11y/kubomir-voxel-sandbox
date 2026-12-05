@@ -1,0 +1,163 @@
+{
+  "version": "8.3.0",
+  "counts": {
+    "legacyBlocks": 90,
+    "blocks": 535,
+    "newBlocks": 445,
+    "items": 444,
+    "newItems": 344,
+    "recipes": 447,
+    "newRecipes": 447
+  },
+  "itemBlockCollisions": [],
+  "duplicateCoreItemIds": [],
+  "recipeOutputsMissing": 0,
+  "recipeInputsMissing": 0,
+  "blockIdsOutOfRange": [],
+  "itemIdsOutOfRange": [],
+  "newItemsMissingMetadata": [],
+  "creativePaletteMissingItems": [],
+  "iconAudit": {
+    "checked": 344,
+    "iconsWithoutDrawCalls": []
+  },
+  "treeFamilyCoverage": [
+    {
+      "biome": "BLOOMING_GROVE",
+      "ok": true
+    },
+    {
+      "biome": "AZALEA_GROVE",
+      "ok": true
+    },
+    {
+      "biome": "DARK_FOREST",
+      "ok": true
+    },
+    {
+      "biome": "MANGROVE_SWAMP",
+      "ok": true
+    },
+    {
+      "biome": "BAMBOO_JUNGLE",
+      "ok": true
+    },
+    {
+      "biome": "BAMBOO_GROVE",
+      "ok": true
+    },
+    {
+      "biome": "OASIS",
+      "ok": true
+    },
+    {
+      "biome": "SAVANNA_PLATEAU",
+      "ok": true
+    },
+    {
+      "biome": "FLOWER_FIELD",
+      "ok": true
+    },
+    {
+      "biome": "BIRCH_HIGHLANDS",
+      "ok": true
+    }
+  ],
+  "migrationChecks": {
+    "v7Inventory": true,
+    "v7Containers": true,
+    "v7ArmorOffhandDrops": true,
+    "dimensionStacks": true,
+    "placedBlocksUnchanged": true,
+    "v9Inventory": true,
+    "v9PlacedBlocksUnchanged": true,
+    "v8AmbiguousIdsPreserved": true,
+    "allMigratedToSchema10": true
+  },
+  "chunkAudit": {
+    "typedArray": "Uint16Array",
+    "length": 32768,
+    "maxId": 402,
+    "biomeSamples": 1089,
+    "extraBiomeIds": 29,
+    "generatedWorld": {
+      "chunks": 256,
+      "oreBlocks": 3219,
+      "structures": 10,
+      "newBiomeCount": 8
+    },
+    "netherOreBlocks": 338,
+    "netherStructureBlocks": 2228,
+    "netherChestCount": 6,
+    "netherUniqueLoot": true,
+    "netherArchetypeCoverage": [
+      {
+        "type": 0,
+        "cell": "-30,-32",
+        "masonry": 1172,
+        "stairBlocks": 0,
+        "chests": 1
+      },
+      {
+        "type": 1,
+        "cell": "-18,-32",
+        "masonry": 1357,
+        "stairBlocks": 0,
+        "chests": 1
+      },
+      {
+        "type": 2,
+        "cell": "-25,-32",
+        "masonry": 1605,
+        "stairBlocks": 0,
+        "chests": 1
+      },
+      {
+        "type": 3,
+        "cell": "-6,-32",
+        "masonry": 462,
+        "stairBlocks": 0,
+        "chests": 1
+      },
+      {
+        "type": 4,
+        "cell": "-26,-32",
+        "masonry": 1640,
+        "stairBlocks": 0,
+        "chests": 1
+      },
+      {
+        "type": 5,
+        "cell": "-31,-32",
+        "masonry": 1099,
+        "stairBlocks": 12,
+        "chests": 1
+      }
+    ],
+    "netherChunkOrderDeterministic": true,
+    "netherBiomeIds": [
+      14,
+      15,
+      16,
+      17,
+      40,
+      41,
+      47,
+      48,
+      49,
+      50,
+      51
+    ],
+    "netherBiomeCount": 11,
+    "smeltCount": 5,
+    "biomeCount": 52,
+    "textureTileOutOfRange": 0
+  },
+  "atlasUpdated": true,
+  "backupKeysForV9": [
+    "kubomir-save-v3-migration-v7",
+    "kubomir-save-v3-migration-v8-to-v10"
+  ],
+  "backupForV10": 0,
+  "saveSchema": 10
+}

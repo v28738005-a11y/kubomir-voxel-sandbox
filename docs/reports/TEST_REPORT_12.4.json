@@ -1,0 +1,134 @@
+{
+  "release": "12.4.0",
+  "date": "2026-11-17",
+  "status": "passed_with_real_browser_visual_limit",
+  "visualCatalog": {
+    "registeredBlockDefinitions": 541,
+    "nonAirBlockIcons": 540,
+    "registeredItemIcons": 457,
+    "menuCssIconUrlsVerified": 457,
+    "placeableItemAliases": 164,
+    "creativeTabs": [
+      "all",
+      "blocks",
+      "items",
+      "materials",
+      "stations",
+      "potions",
+      "enchantments",
+      "decor",
+      "food",
+      "nature",
+      "nether",
+      "dimensions",
+      "equipment"
+    ],
+    "stations": 12,
+    "potions": 28,
+    "enchantmentBooks": 32,
+    "decorItems": 40
+  },
+  "textureDetail": {
+    "atlasSize": 1024,
+    "tileSize": 32,
+    "uniqueReferencedTiles": 445,
+    "tilesProcessed": 445,
+    "changedRgbPixelCountInDeterministicHarness": 66142,
+    "transparentPixelsPreserved": 12252,
+    "alphaChannelPreserved": true
+  },
+  "stationGeometry": {
+    "customModels": 12,
+    "cuboidParts": 83,
+    "anvilModelParts": 8,
+    "sharedByWorldIconCollisionAndSelection": true
+  },
+  "mechanicsPreserved": {
+    "itemBlockPlacementAliases": true,
+    "inventoryAndCreativeCatalog": true,
+    "saveSchema": 11,
+    "blockAndItemIdsRenumbered": false
+  },
+  "automatedSuites": {
+    "syntax": {
+      "src/content/registries-expansion.js": "passed",
+      "src/systems/adventure.js": "passed",
+      "src/core/game.js": "passed"
+    },
+    "test-v10-content.cjs": {
+      "status": "passed",
+      "dungeonBlueprints": 12,
+      "bedOrientations": 4,
+      "twoBlockBed": true,
+      "pairedBreaking": true,
+      "respawnResetOnBreak": true,
+      "waterPlacementRejected": true,
+      "twoSupportsRequired": true,
+      "reducedStructureSpawnRate": true,
+      "widerStructureRegions": true
+    },
+    "test-runtime-mechanics.cjs": {
+      "status": "passed",
+      "stations": 12,
+      "stationActions": 15,
+      "potions": 28,
+      "enchantments": 32,
+      "decorItems": 40,
+      "inventoryOverflowSafe": true,
+      "potionEffectsTick": true,
+      "enchantmentEffectsApply": true,
+      "offhandShieldAndCurses": true,
+      "bowPenetrationAndFlame": true,
+      "creativeRewardsGated": true,
+      "persistentMapAndResearch": true,
+      "visualAudit": {
+        "renderedBlockIcons": 540,
+        "renderedItemIcons": 457,
+        "menuIconsVerified": 457,
+        "placeableItemAliases": 164,
+        "stationShapes": 12,
+        "stationCuboidParts": 83,
+        "detailedAtlasTiles": 445,
+        "changedRgbPixelsInHarness": 66142,
+        "transparentPixelsPreserved": 12252,
+        "registeredBlockDefinitions": 541
+      }
+    },
+    "test-v11-dungeons.cjs": {
+      "status": "passed",
+      "uniqueBlueprints": 12,
+      "byDimension": {
+        "overworld": 3,
+        "nether": 3,
+        "end": 3,
+        "aether": 3
+      },
+      "deterministicPlacement": true,
+      "v10DungeonMigration": true,
+      "threeChestsPerBlueprint": true
+    },
+    "test-v9-module.cjs": "passed",
+    "test-world-polish.cjs": "passed",
+    "test-v8-module.cjs": "passed",
+    "test-end-portal.cjs": "passed",
+    "test-end-fishing.cjs": "passed",
+    "tests/tools/audit-project.cjs": {
+      "status": "passed",
+      "localReferences": 4,
+      "scriptOrder": true,
+      "expectedPaths": 8,
+      "markdownFilesChecked": 18,
+      "brokenMarkdownLinks": 0,
+      "legacyFlatFoldersRemoved": true
+    }
+  },
+  "visualWebGLPlaytest": {
+    "status": "not_confirmed",
+    "note": "Headless Chromium hangs even on a minimal HTML page in this environment. Automated DOM/Canvas adapters execute production icon code and material detail logic, but are not a real-browser WebGL screenshot or a long interactive gameplay session."
+  },
+  "knownBoundaries": [
+    "The visual audit verifies production icon resolution, CSS data-URL generation, station geometry metadata and pixel-buffer changes using deterministic DOM/Canvas test adapters; it does not certify the artistic quality of every texture on a real GPU.",
+    "Three.js is loaded from a CDN, so offline startup is not guaranteed.",
+    "Mobile performance and long-duration play sessions have not been fully validated."
+  ]
+}

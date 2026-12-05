@@ -1,0 +1,80 @@
+{
+  "project": "Kubomir",
+  "release": "12.4.1",
+  "baseRelease": "12.4.0",
+  "schema": 11,
+  "auditScope": [
+    "inventory and item rewards",
+    "boats and creative/survival lifecycle",
+    "IndexedDB and localStorage save ordering",
+    "save recovery and migrations",
+    "player-facing menu cleanup",
+    "release metadata and automated reports",
+    "runtime adapter contracts"
+  ],
+  "findings": [
+    {
+      "id": "BUG-001",
+      "severity": "high",
+      "area": "item drops and inventory overflow",
+      "rootCause": "KubomirV9 passed spawnItem arguments as (itemId,count,x,y,z), while the core function expects (x,y,z,itemId,count,vx,vz,delay,durability).",
+      "fix": "Corrected the adapter call to use the core signature, with a safe spawn position and small scatter velocity.",
+      "regression": "A full-inventory Stone Titan reward test verifies item ID, count and all three world coordinates."
+    },
+    {
+      "id": "BUG-002",
+      "severity": "medium",
+      "area": "boats in Creative mode",
+      "rootCause": "Boat placement always consumed one item and boat exit always returned one, producing duplication and an inconsistent Creative inventory lifecycle.",
+      "fix": "Boat state now stores whether an item was consumed. Creative placement preserves the inventory item and exit does not refund it; Survival consumes and returns exactly one item. The flag is saved; old saves without the flag retain Survival-compatible refund behavior.",
+      "regression": "Runtime tests cover Creative placement, save/load, exit without duplication, Survival consumption and return."
+    },
+    {
+      "id": "BUG-003",
+      "severity": "high",
+      "area": "asynchronous save persistence",
+      "rootCause": "Multiple asynchronous IndexedDB writes could start after independent backup reads and finish out of order, allowing an older snapshot to overwrite a newer one.",
+      "fix": "Added a serialized IndexedDB write queue, revision checks to skip superseded queued snapshots, synchronous localStorage writes for urgent saves, and startup recovery that selects the newest valid local/IndexedDB snapshot by savedAt.",
+      "regression": "A deterministic IndexedDB test delays backup reads, supersedes an old snapshot, checks write order, and confirms startup prefers and restores the newer emergency local snapshot."
+    },
+    {
+      "id": "BUG-004",
+      "severity": "low",
+      "area": "player-facing menu",
+      "rootCause": "A developer-only menu button labelled Проверка механик 12.3 remained in the player start menu and only opened the adventure atlas.",
+      "fix": "Removed the obsolete developer button.",
+      "regression": "Static integration test asserts that the old menu entry is absent."
+    },
+    {
+      "id": "BUG-005",
+      "severity": "low",
+      "area": "release metadata and test artifacts",
+      "rootCause": "The legacy content registry still reported version 8.5.4, and an old regression test overwrote historical report files on every run.",
+      "fix": "Synchronized the content registry, adventure module and HTML release version to 12.4.1 while preserving the KubomirV8 compatibility namespace. Current test output now writes to TEST_REPORT_12_4_1.json without overwriting historical reports.",
+      "regression": "Project audit compares release versions across HTML, content and adventure modules; registry test asserts 12.4.1."
+    }
+  ],
+  "compatibility": {
+    "saveSchemaChanged": false,
+    "saveSchema": 11,
+    "legacyBlockItemIdsRenumbered": false,
+    "legacyGlobalNamespaceRenamed": false
+  },
+  "automatedValidation": {
+    "command": "node tests/run-all.cjs",
+    "status": "passed",
+    "runtimeInventoryOverflow": true,
+    "creativeBoatLifecycle": true,
+    "survivalBoatLifecycle": true,
+    "indexedDbOrdering": true,
+    "newestSaveRecovery": true,
+    "contentRegistryConsistency": true,
+    "dungeonMigrationAndGeneration": true,
+    "existingMechanicsRegression": true,
+    "projectLocalLinks": true
+  },
+  "limitations": [
+    "This automated suite does not replace a long manual gameplay session.",
+    "A full GPU-backed WebGL browser smoke test remains unconfirmed in this environment."
+  ]
+}

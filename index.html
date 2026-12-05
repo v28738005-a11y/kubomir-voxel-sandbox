@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#12161a">
+<title>Кубомир v12.5.0 — Качество блоков и структур</title>
+<link rel="stylesheet" href="./assets/styles/main.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="c" tabindex="-1"></canvas>
+
+  <div id="hud" class="hidden">
+    <div id="uw" class="hidden"></div>
+    <div id="lavaov" class="hidden"></div>
+    <div id="hurt"></div>
+    <div id="flash"></div>
+    <div id="cross"></div>
+    <div id="dbg" class="hidden"></div>
+    <div id="clock"><i></i><span id="clockT">12:00</span><span id="wxT" style="color:var(--muted)"></span></div>
+    <div id="saveState" class="saveState" role="status" aria-live="polite">● Сохранено</div>
+    <div id="biome"></div>
+    <div id="flyTag" class="hidden">ПОЛЁТ</div>
+    <div id="blockName"></div>
+    <div id="achToast"></div>
+    <div id="bossBar"><div class="bn" id="bossName">Страж Нижнего мира</div><div class="bb"><i id="bossFill"></i></div><div class="bp" id="bossPhase"></div></div>
+    <div id="fxBar"></div>
+    <div id="fishBar"><span id="fishHint">Ожидание поклёвки…</span><i></i></div>
+    <div id="stats"><div class="row2" id="armorBar"></div><div class="row2" id="hearts"></div><div class="row2 r" id="food"></div><div id="air" class="hidden"></div></div>
+    <div id="hotbar"></div>
+    <div id="touch" class="hidden">
+      <div id="joy"><i id="joyK"></i></div>
+      <div class="tb" id="tJump">Прыжок</div>
+      <div class="tb" id="tBreak">Бить</div>
+      <div class="tb" id="tPlace">Исп.</div>
+      <div class="tb" id="tFly">Полёт</div>
+      <div class="tb hidden" id="tDown">Вниз</div>
+      <div class="tb" id="tInv">Рюкзак</div>
+      <div class="tb" id="tMenu">II</div>
+    </div>
+  </div>
+
+  <div id="menu" class="screen">
+    <div class="box">
+      <h1 class="mark">КУБОМИР</h1>
+      <p class="sub">Выживай, добывай руду, строй и сражайся. <span style="opacity:.65;font-size:12px">v12.5.0 · качество блоков и структур</span></p>
+      <div class="loadCubeWrap" id="loadCubeWrap" aria-hidden="true">
+        <div class="loadCube"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="loadTip" id="loadTip">Совет: факелы отпугивают монстров</div>
+      </div>
+      <div class="bar" aria-label="Генерация мира"><i id="loadBar"></i></div>
+      <button class="btn go" id="bPlay" disabled>Создаю мир…</button>
+      <div class="row"><button class="btn on" id="mSurv">Выживание</button><button class="btn" id="mCre">Творчество</button></div>
+      <div class="row drow">
+        <button class="btn sm" id="d0">Мирная</button>
+        <button class="btn sm" id="d1">Лёгкая</button>
+        <button class="btn sm on" id="d2">Обычная</button>
+        <button class="btn sm" id="d3">Сложная</button>
+      </div>
+      <label class="f">Зерно мира (необязательно)
+        <input type="text" id="seedIn" placeholder="например: алмаз" maxlength="24" autocomplete="off">
+      </label>
+      <button class="btn" id="bNew" disabled>Новый мир</button>
+      <div class="keys">
+        <span><kbd>W A S D</kbd></span><span>ходьба, <kbd>Shift</kbd> бег</span>
+        <span><kbd>Пробел</kbd></span><span>прыжок; дважды — полёт (в творчестве)</span>
+        <span><kbd>ЛКМ</kbd></span><span>бить и добывать (держать)</span>
+        <span><kbd>ПКМ</kbd></span><span>ставить блок, есть, верстак и печь</span>
+        <span><kbd>1–9</kbd> <kbd>колесо</kbd></span><span>выбор ячейки</span>
+        <span><kbd>E</kbd></span><span>рюкзак и крафт</span>
+        <span><kbd>J</kbd></span><span>журнал заданий</span>
+        <span><kbd>Q</kbd></span><span>выбросить предмет</span>
+        <span><kbd>X</kbd></span><span>поменять предмет с левой рукой</span>
+        <span><kbd>F3</kbd></span><span>отладка</span>
+        <span><kbd>Геймпад</kbd></span><span>левый стик — ходьба, правый — обзор, A — прыжок, LT — использовать, RT — бить, Start — пауза</span>
+      </div>
+      <div class="menuMeta"><span>ИССЛЕДУЙ • СТРОЙ • ВЫЖИВАЙ</span><span>КУБОМИР</span></div>
+      <div class="hint" id="menuHint"></div>
+    </div>
+  </div>
+
+  <div id="pause" class="screen hidden">
+    <div class="box">
+      <h1 class="mark" style="font-size:clamp(36px,9vw,64px)">ПАУЗА</h1>
+      <button class="btn go" id="bResume">Продолжить</button>
+      <button class="btn" id="bJournalP">Журнал заданий</button>
+      <button class="btn" id="bBookP">Книга рецептов</button>
+      <div class="row"><button class="btn" id="bMorning">Утро</button><button class="btn" id="bNight">Ночь</button></div>
+      <button class="btn" id="bWx">Погода: Авто</button>
+      <label class="f"><span>Общая громкость: <b id="volVal">55%</b></span>
+        <input type="range" id="volume" min="0" max="100" step="5" value="55">
+      </label>
+      <label class="f"><span>Музыка: <b id="musVal">40%</b></span>
+        <input type="range" id="volMusic" min="0" max="100" step="5" value="40">
+      </label>
+      <label class="f"><span>Звуки: <b id="sfxVal">70%</b></span>
+        <input type="range" id="volSfx" min="0" max="100" step="5" value="70">
+      </label>
+      <label class="f"><span>Погода: <b id="wxVolVal">60%</b></span>
+        <input type="range" id="volWx" min="0" max="100" step="5" value="60">
+      </label>
+      <label class="f"><span>Качество графики: <b id="qualityVal">Среднее</b></span>
+        <input type="range" id="quality" min="1" max="3" step="1" value="2">
+      </label>
+      <label class="f"><span>Дальность прорисовки: <b id="rdVal">6</b> чанков (лимит зависит от устройства)</span>
+        <input type="range" id="rd" min="3" max="8" step="1" value="6">
+      </label>
+      <div class="skinRow">
+        <button class="btn sm" id="sk0">Скин 1</button>
+        <button class="btn sm" id="sk1">Скин 2</button>
+        <button class="btn sm" id="sk2">Скин 3</button>
+        <button class="btn sm" id="sk3">Скин 4</button>
+        <label title="Рубашка"><input type="color" id="skinShirt" value="#2aa7a7"></label>
+        <label title="Штаны"><input type="color" id="skinPants" value="#3b3f96"></label>
+      </div>
+      <div class="row"><button class="btn sm" id="thDark">Тёмная</button><button class="btn sm" id="thLight">Светлая</button><button class="btn sm" id="thClassic">Классика</button></div>
+      <div class="row"><button class="btn" id="bSave">Сохранить</button><button class="btn" id="bQuit">В меню</button></div>
+      <div class="hint" id="pauseHint"></div>
+    </div>
+  </div>
+
+  <div id="dead" class="screen hidden">
+    <div class="box">
+      <h1 class="mark">ВЫ ПОГИБЛИ</h1>
+      <p class="sub" id="deadWhy"></p>
+      <div id="deadStats"></div>
+      <button class="btn red" id="bRespawn">Возродиться</button>
+    </div>
+  </div>
+
+  <div id="inv" class="screen hidden">
+    <div class="panel">
+      <div class="hd"><h2 id="invTitle">Рюкзак</h2><div class="row" style="flex:none"><button class="btn sm" id="bHalf" title="Класть по одному">½</button><button class="btn sm" id="bJournalI">Журнал</button><button class="btn sm" id="bBookI">Рецепты</button><button class="btn sm" id="bInvClose">✕</button></div></div>
+      <div id="invName">&nbsp;</div>
+      <div id="invTop"></div>
+      <div class="sec" id="secMain">РЮКЗАК</div>
+      <div class="grid g9" id="invMain"></div>
+      <div class="sec">ПАНЕЛЬ БЫСТРОГО ДОСТУПА</div>
+      <div class="grid g9" id="invHot"></div>
+    </div>
+  </div>
+
+  <div id="trade" class="screen hidden"><div class="panel" style="width:min(520px,100%)"><div class="hd"><h2 id="tradeTitle">Торговля</h2><button class="btn sm" id="bTradeClose">✕</button></div><p class="sub" id="tradeHint">Выберите обмен</p><div id="tradeList"></div></div></div>
+  <div id="book" class="screen hidden">
+    <div class="panel" style="width:min(520px,100%)">
+      <div class="hd"><h2>Книга рецептов</h2><button class="btn sm" id="bBookClose">✕</button></div>
+      <input type="text" id="recSearch" placeholder="Поиск рецепта…" maxlength="32" style="margin-bottom:8px" autocomplete="off">
+      <div id="recList"></div>
+    </div>
+  </div>
+  <div id="journal" class="screen hidden" style="z-index:40">
+    <div class="panel" style="width:min(520px,100%)">
+      <div class="hd"><h2>Журнал заданий</h2><button class="btn sm" id="bJournalClose">✕</button></div>
+      <p class="sub" id="journalHint" style="margin:0 0 8px">Сюжет и задания жителей</p>
+      <div id="questList"></div>
+    </div>
+  </div>
+  <div id="cursor" class="hidden"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js" crossorigin="anonymous" onerror="document.body.insertAdjacentHTML('afterbegin','<style>#engineError{position:fixed;z-index:99999;inset:0;background:#12161a;color:#e9efe4;padding:24px;font:16px monospace;display:grid;place-content:center;text-align:center}</style><div id=engineError><h2>Не удалось загрузить 3D-движок</h2><p>Для запуска игры нужна библиотека Three.js 0.160.0. Проверьте подключение к интернету.</p></div>')"></script>
+<script src="./src/content/registries-expansion.js"></script>
+<script src="./src/systems/adventure.js"></script>
+<script src="./src/core/game.js"></script>
+</body></html>
