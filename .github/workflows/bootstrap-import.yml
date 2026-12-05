@@ -68,12 +68,7 @@ jobs:
       - name: Upload static game
         uses: actions/upload-pages-artifact@v3
         with:
-          path: |
-            index.html
-            assets/
-            src/
-            .nojekyll
-          include-hidden-files: true
+          path: .
 
       - name: Deploy game
         id: deployment
