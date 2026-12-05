@@ -37,11 +37,12 @@ jobs:
           test -f src/core/game.js
           test -f .github/workflows/pages.yml
           test -f .nojekyll
-          rm -f .github/workflows/bootstrap-import.yml
           rm -f /tmp/kubomir-source.zip
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add --all
+          # GITHUB_TOKEN cannot modify workflow files; pages.yml is installed manually after import.
+          git reset -- .github/workflows/pages.yml
           if git diff --cached --quiet; then
             echo "No source changes detected."
           else
