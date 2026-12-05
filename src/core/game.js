@@ -7833,8 +7833,9 @@ function frameBody(now){
     camera.lookAt(spawn.x,lookY,spawn.z);
     camera.up.set(0,1,0);
     timeOfDay=(timeOfDay+dt/960)%1;
-    pcx=Math.floor(cx)>>4;pcz=Math.floor(cz)>>4;
-    // Центральный и соседние чанки загружает stream() по очереди.
+    // Stream from spawn, not the orbiting showcase camera: readiness is
+    // measured around spawn and requires all 25 chunks in that 5x5 area.
+    pcx=Math.floor(spawn.x)>>4;pcz=Math.floor(spawn.z)>>4;
   }else{
     pcx=Math.floor(P.x)>>4;pcz=Math.floor(P.z)>>4;
   }
