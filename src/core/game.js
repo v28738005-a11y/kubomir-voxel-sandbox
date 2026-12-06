@@ -2020,6 +2020,43 @@ class World{
   }
 }
 
+// Test-only interface for immutable world-generation baselines. This is absent
+// from ordinary game sessions and always creates an isolated World instance.
+if (typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('test-api') === '1') {
+  window.KubomirTestAPI = Object.freeze({
+    generateChunkSnapshot(seed, dimension, cx, cz) {
+      const world = new World(seed, dimension);
+      const chunk = world.genChunk(cx, cz);
+      const entriesForChunk = map => Array.from(map.entries())
+        .filter(([key]) => {
+          const parts = String(key).split(',');
+          if (parts.length < 3) return false;
+          const x = Number(parts[0]);
+          const z = Number(parts[2]);
+          return Number.isInteger(x) && Number.isInteger(z) &&
+            (x >> 4) === cx && (z >> 4) === cz;
+        })
+        .sort(([a], [b]) => String(a).localeCompare(String(b)))
+        .map(([key, value]) => [String(key), value]);
+      const jsonSafe = value => JSON.parse(JSON.stringify(value));
+
+      return {
+        seed: world.seed,
+        dimension: world.dimension,
+        cx,
+        cz,
+        blocks: Array.from(chunk.d),
+        top: Array.from(chunk.top),
+        lights: chunk.lights.map(light => light.slice()),
+        tiles: jsonSafe(entriesForChunk(world.tiles)),
+        crops: jsonSafe(entriesForChunk(world.crops)),
+        flows: jsonSafe(entriesForChunk(world.flows))
+      };
+    }
+  });
+}
+
 /* ---------- меш чанка ---------- */
 const FACES=[
   [[1,0,0],[0,1,0],[0,0,1],.58],[[-1,0,0],[0,0,1],[0,1,0],.58],
