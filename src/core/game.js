@@ -2024,7 +2024,7 @@ class World{
 // from ordinary game sessions and always creates an isolated World instance.
 if (typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('test-api') === '1') {
-  window.KubomirTestAPI = Object.freeze({
+  window.KubomirTestAPI = {
     generateChunkSnapshot(seed, dimension, cx, cz) {
       const world = new World(seed, dimension);
       const chunk = world.genChunk(cx, cz);
@@ -5099,6 +5099,8 @@ function startWorld(sd,saved){
 
 }
 let idb=null,saveRaw=null,lastBak=0,saveWriteQueue=Promise.resolve(),saveRevision=0;
+let testPersistenceAdapters=null;
+function saveLocalStorage(){return testPersistenceAdapters&&testPersistenceAdapters.localStorage?testPersistenceAdapters.localStorage:localStorage;}
 const BAK_KEY=SAVE_KEY+'-bak'; // legacy single-backup key
 const BAK_KEYS=[SAVE_KEY+'-bak-1',SAVE_KEY+'-bak-2',SAVE_KEY+'-bak-3'];
 const CRC32_TABLE=(()=>{
@@ -5116,9 +5118,9 @@ function encodeSave(payload){
   const body=JSON.stringify(payload);
   return JSON.stringify(Object.assign({},payload,{crc:crc32(body)}));
 }
-function idbOpen(){return new Promise(function(res){try{const r=indexedDB.open('kubomir',1);r.onupgradeneeded=function(){r.result.createObjectStore('s');};r.onsuccess=function(){res(r.result);};r.onerror=r.onblocked=function(){res(null);};}catch(e){res(null);}});}
-function idbGet(k){return new Promise(function(res){if(!idb)return res(null);try{const q=idb.transaction('s').objectStore('s').get(k);q.onsuccess=function(){res(q.result||null);};q.onerror=function(){res(null);};}catch(e){res(null);}});}
-function idbPut(k,v){return new Promise(function(res){if(!idb)return res(false);try{const t=idb.transaction('s','readwrite');t.objectStore('s').put(v,k);t.oncomplete=function(){res(true);};t.onerror=t.onabort=function(){res(false);};}catch(e){res(false);}});}
+function idbOpen(){if(testPersistenceAdapters&&typeof testPersistenceAdapters.idbOpen==='function')return Promise.resolve(testPersistenceAdapters.idbOpen());return new Promise(function(res){try{const r=indexedDB.open('kubomir',1);r.onupgradeneeded=function(){r.result.createObjectStore('s');};r.onsuccess=function(){res(r.result);};r.onerror=r.onblocked=function(){res(null);};}catch(e){res(null);}});}
+function idbGet(k){if(testPersistenceAdapters&&typeof testPersistenceAdapters.idbGet==='function')return Promise.resolve(testPersistenceAdapters.idbGet(k));return new Promise(function(res){if(!idb)return res(null);try{const q=idb.transaction('s').objectStore('s').get(k);q.onsuccess=function(){res(q.result||null);};q.onerror=function(){res(null);};}catch(e){res(null);}});}
+function idbPut(k,v){if(testPersistenceAdapters&&typeof testPersistenceAdapters.idbPut==='function')return Promise.resolve(testPersistenceAdapters.idbPut(k,v));return new Promise(function(res){if(!idb)return res(false);try{const t=idb.transaction('s','readwrite');t.objectStore('s').put(v,k);t.oncomplete=function(){res(true);};t.onerror=t.onabort=function(){res(false);};}catch(e){res(false);}});}
 function idbDel(k){return new Promise(function(res){if(!idb)return res(false);try{const t=idb.transaction('s','readwrite');t.objectStore('s').delete(k);t.oncomplete=function(){res(true);};t.onerror=t.onabort=function(){res(false);};}catch(e){res(false);}});}
 function safeStack(s){
   // Не принимать AIR (id=0) и отрицательные id; сохранять целостность стак-данных.
@@ -5190,9 +5192,9 @@ async function initStorage(){
     if(r)console.warn('save: восстановлено из резервной копии');
   }
   // Compare local emergency snapshots with IndexedDB by savedAt. An urgent
-  // pagehide write may reach localStorage while an older IDB transaction is still pending.
+  // pagehide write may reach saveLocalStorage() while an older IDB transaction is still pending.
   try{
-    const localCandidates=[localStorage.getItem(SAVE_KEY),...BAK_KEYS.map(k=>localStorage.getItem(k)),localStorage.getItem(BAK_KEY)]
+    const localCandidates=[saveLocalStorage().getItem(SAVE_KEY),...BAK_KEYS.map(k=>saveLocalStorage().getItem(k)),saveLocalStorage().getItem(BAK_KEY)]
       .filter(x=>x&&saveOk(x));
     const newestLocal=localCandidates.reduce((best,x)=>{
       if(!best)return x;
@@ -5206,9 +5208,9 @@ async function initStorage(){
 }
 function rotateLocalBackups(prev){
   try{
-    const b1=localStorage.getItem(BAK_KEYS[0]),b2=localStorage.getItem(BAK_KEYS[1]);
-    if(b2)localStorage.setItem(BAK_KEYS[2],b2);if(b1)localStorage.setItem(BAK_KEYS[1],b1);
-    if(prev)localStorage.setItem(BAK_KEYS[0],prev);
+    const b1=saveLocalStorage().getItem(BAK_KEYS[0]),b2=saveLocalStorage().getItem(BAK_KEYS[1]);
+    if(b2)saveLocalStorage().setItem(BAK_KEYS[2],b2);if(b1)saveLocalStorage().setItem(BAK_KEYS[1],b1);
+    if(prev)saveLocalStorage().setItem(BAK_KEYS[0],prev);
   }catch(e){}
 }
 function persistSave(str,urgent){
@@ -5216,12 +5218,12 @@ function persistSave(str,urgent){
   const prev=saveRaw,now=Date.now(),rotate=!!prev&&(now-lastBak>300000),revision=++saveRevision;
   saveRaw=str;
   saveStatus('saving','Сохранение…');
-  // Urgent saves reach localStorage synchronously before an unload/pagehide can interrupt IndexedDB.
+  // Urgent saves reach saveLocalStorage() synchronously before an unload/pagehide can interrupt IndexedDB.
   let localEmergencyWritten=false;
   if(urgent){
     try{
       if(rotate)rotateLocalBackups(prev);
-      localStorage.setItem(SAVE_KEY,str);
+      saveLocalStorage().setItem(SAVE_KEY,str);
       localEmergencyWritten=true;
       if(rotate)lastBak=now;
     }catch(e){}
@@ -5229,7 +5231,7 @@ function persistSave(str,urgent){
   if(!idb){
     try{
       if(rotate&&!localEmergencyWritten)rotateLocalBackups(prev);
-      if(!localEmergencyWritten)localStorage.setItem(SAVE_KEY,str);
+      if(!localEmergencyWritten)saveLocalStorage().setItem(SAVE_KEY,str);
       if(rotate)lastBak=now;
       if(revision===saveRevision)saveStatus('saved','Сохранено');
       return true;
@@ -5256,7 +5258,7 @@ function persistSave(str,urgent){
         if(revision===saveRevision){
           try{
             if(rotate&&!localEmergencyWritten)rotateLocalBackups(prev);
-            localStorage.setItem(SAVE_KEY,str);
+            saveLocalStorage().setItem(SAVE_KEY,str);
             if(rotate)lastBak=now;
             saveStatus('saved','Локальная копия');
           }catch(e){
@@ -8366,6 +8368,188 @@ window.KubomirStartupAudit=Object.freeze({snapshot:function(){
   let contextLost=false;try{const gl=renderer.getContext();contextLost=!!(gl&&gl.isContextLost&&gl.isContextLost());}catch(e){contextLost=true;}
   return {ready:ready,state:state,dimension:dimension,seed:seed,chunks:world?world.chunks.size:0,spawnChunks:world?readyCount():0,spawnMeshes:spawnMeshes,centerMeshed:!!(center&&center.meshed),webglContextLost:contextLost,rendererSize:{width:renderer.domElement.width,height:renderer.domElement.height}};
 }});
+if (typeof window !== 'undefined' && window.KubomirTestAPI &&
+    new URLSearchParams(window.location.search).get('test-api') === '1') {
+  const jsonCopy = value => JSON.parse(JSON.stringify(value));
+  const mapFromPairs = pairs => new Map(Array.isArray(pairs) ? pairs : []);
+  const key3 = (x,y,z) => x+','+y+','+z;
+  const registrySnapshot = () => ({
+    version: window.KubomirV8 && window.KubomirV8.version || '12.5.0',
+    saveSchema: SAVE_SCHEMA,
+    ids: jsonCopy(ID),
+    items: jsonCopy(IT),
+    textures: jsonCopy(T),
+    biomes: jsonCopy(BIOME),
+    biomeNames: jsonCopy(BNAME),
+    blocks: defs.map((d,id)=>d?Object.assign({id:id},d):null).filter(Boolean).map(d=>({
+      id:d.id,name:d.name,top:d.top,bot:d.bot,side:d.side,solid:!!d.solid,
+      opaque:!!d.opaque,liquid:!!d.liquid,part:!!d.part,cross:!!d.cross,
+      shape:d.shape||null,dropItemId:d.dropItemId||null,hard:d.hard
+    })),
+    itemDefs: items.map((item,id)=>item?Object.assign({id:id},item):null).filter(Boolean).map(v=>({
+      id:v.id,name:v.name,stack:v.stack||64,placeBlock:Number.isInteger(v.placeBlock)?v.placeBlock:null,
+      category:v.category||null,tool:v.tool||null,armor:v.armor===undefined?null:v.armor,
+      potion:!!v.potion,enchantment:!!v.enchantment,enchantKey:v.enchantKey||null,
+      food:Number.isFinite(v.food)?v.food:null,dur:Number.isFinite(v.dur)?v.dur:null
+    })),
+    recipes:RECIPES.map(r=>({out:r.out,n:r.n||1,w:r.w,h:r.h,rows:r.rows||null})),
+    saveSchemaConstant:SAVE_SCHEMA,
+    mobTypes:Object.keys(MOBS),
+    bossTypes:Object.keys(MOBS).filter(k=>MOBS[k]&&MOBS[k].boss),
+    modelTypes:Object.keys(MODEL),
+    content: window.KubomirV8 && window.KubomirV8.content ? {
+      blockCount:(window.KubomirV8.content.blocks||[]).length,
+      itemCount:(window.KubomirV8.content.items||[]).length,
+      stationCount:(window.KubomirV8.content.stations||[]).length,
+      decorCount:(window.KubomirV8.content.decor||[]).length,
+      activeBiomes:(window.KubomirV8.content.activeBiomes||[]).length,
+      structures:(window.KubomirV8.content.structures||[]).slice(),
+      dungeonBlueprints:window.KubomirV9&&Array.isArray(window.KubomirV9.dungeonArchetypes)
+        ?window.KubomirV9.dungeonArchetypes.map(d=>({key:d.key,name:d.name,dimension:d.dimension})):[],
+      blockIds:jsonCopy(window.KubomirV8.content.blockIds||{}),
+      stations:(window.KubomirV8.content.stations||[]).slice(),
+      decor:(window.KubomirV8.content.decor||[]).slice(),
+      families:jsonCopy(window.KubomirV8.content.families||{}),
+      enchantments:window.KubomirV8.content.enchantments?window.KubomirV8.content.enchantments.map(v=>jsonCopy(v)):[],
+      potionCatalog:window.KubomirV8.content.potionCatalog?window.KubomirV8.content.potionCatalog.map(v=>jsonCopy(v)):[]
+    } : null
+  });
+
+  const fakeWorld = spec => {
+    const blocks = new Map((spec && spec.blocks || []).map(([x,y,z,id])=>[key3(x,y,z),id]));
+    const flows = mapFromPairs(spec && spec.flows);
+    const chunks = new Map();
+    return {
+      blocks,flows,chunks,tiles:new Map(),crops:new Map(),mods:new Map(),dirty:new Set(),
+      get(x,y,z){return blocks.has(key3(x,y,z))?blocks.get(key3(x,y,z)):ID.AIR;},
+      setBlock(x,y,z,id){blocks.set(key3(x,y,z),id);return true;},
+      loaded(){return true;},
+      genChunk(cx,cz){chunks.set(K(cx,cz),{cx,cz,d:new Uint16Array(CH),top:new Int16Array(CS*CS),lights:[],mesh:null,wmesh:null,meshed:false});return chunks.get(K(cx,cz));},
+      column(){return {h:64,biome:BIOME.PLAINS||0};},
+      raycast(){return spec && spec.raycastResult || null;}
+    };
+  };
+
+  const testApi = window.KubomirTestAPI;
+  Object.assign(testApi, {
+    registries: { snapshot: registrySnapshot },
+    portals: {
+      candidateCenters(x,y,z){return dimensionPortalCandidateCenters(x,y,z).map(c=>({cx:c.cx,cy:c.cy,cz:c.cz,u:c.u.slice(),v:c.v.slice()}));},
+      entryDelay(blockId){return dimensionPortalEntryDelay(blockId);},
+      activateFrame(input){
+        const type=input.type==='end'?'end':'aether';
+        const ring=(input.ring||[]).map(p=>p.slice());
+        const frameId=type==='end'?ID.END_PORTAL_FRAME_BLOCK:ID.AETHER_PORTAL_STONE;
+        const fixture=fakeWorld({blocks:ring.map(p=>[p[0],p[1],p[2],frameId]).concat(input.blocks||[])});
+        const point=input.activate||ring[0];
+        const previous={world,held:inv[sel],mode:gameMode,awaitExit:portalAwaitExit,timer:portalTimer,saveGame,questProgress,sfx,showMsg};
+        let result=false;
+        try{
+          world=fixture;inv[sel]={id:type==='end'?IT.ENDER_EYE:IT.AETHER_EYE,n:1,d:0};
+          gameMode='creative';portalAwaitExit=true;portalTimer=3;
+          saveGame=function(){return true;};questProgress=function(){};sfx=function(){};showMsg=function(){};
+          result=activateDimensionFrame(type,point[0],point[1],point[2]);
+          const portalId=type==='end'?ID.END_PORTAL_TILE:ID.AETHER_PORTAL_TILE;
+          return {result,portalCount:Array.from(fixture.blocks.values()).filter(id=>id===portalId).length,portalAwaitExit,portalTimer,blocks:Array.from(fixture.blocks.entries())};
+        } finally {
+          world=previous.world;inv[sel]=previous.held;gameMode=previous.mode;
+          portalAwaitExit=previous.awaitExit;portalTimer=previous.timer;
+          saveGame=previous.saveGame;questProgress=previous.questProgress;sfx=previous.sfx;showMsg=previous.showMsg;
+        }
+      }
+    },
+    geometry: {
+      partBoxes(id,mesh){return partBoxes(id,0,0,0,()=>ID.AIR,mesh!==false).map(q=>q.slice());}
+    },
+    icons: {
+      blockIcon(id){return blockIcon(id);},
+      iconFor(id){return iconFor(id);},
+      audit(){return auditIconRegistry();},
+      categoryMatches(id,isBlock,tab){return creativeCategoryMatches(id,isBlock,tab);}
+    },
+    fluids: {
+      collectPool(input){
+        const fixture=fakeWorld({blocks:input.blocks||[],flows:input.flows||[]});
+        return collectFluidPool(fixture,input.x,input.y,input.z,input.liquid,input.maxCells||12000);
+      }
+    },
+    beds: {
+      place(input){
+        const origin={x:input.x===undefined?20:input.x,y:input.y===undefined?6:input.y,z:input.z===undefined?20:input.z};
+        const dir=Number.isInteger(input.direction)?input.direction&3:0;
+        const floorId=Number.isInteger(input.floorId)?input.floorId:Array.from(SOLID).findIndex(Boolean);
+        const dx=FD[dir][0],dz=FD[dir][1],fixture=fakeWorld({blocks:[
+          [origin.x,origin.y-1,origin.z,floorId],
+          [origin.x+dx,origin.y-1,origin.z+dz,floorId]
+        ].concat(input.extraBlocks||[])});
+        const old={world,yaw:P.yaw,x:P.x,y:P.y,z:P.z,spawnPoint};
+        let placed=false,foot=ID.AIR,head=ID.AIR,spawnCleared=false;
+        try{
+          world=fixture;P.yaw=[0,Math.PI*1.5,Math.PI,Math.PI*.5][dir];
+          P.x=origin.x+8;P.y=origin.y;P.z=origin.z+8;spawnPoint={x:1,y:1,z:1,bed:{x:origin.x,y:origin.y,z:origin.z,dir}};
+          placed=placeBedCells(origin.x,origin.y,origin.z);
+          foot=fixture.get(origin.x,origin.y,origin.z);
+          head=fixture.get(origin.x+dx,origin.y,origin.z+dz);
+          if(placed){removeBedPair(origin.x,origin.y,origin.z,foot);spawnCleared=spawnPoint===null;}
+          return {placed,direction:dir,foot,head,spawnCleared,blocks:Array.from(fixture.blocks.entries())};
+        } finally {
+          world=old.world;P.yaw=old.yaw;P.x=old.x;P.y=old.y;P.z=old.z;spawnPoint=old.spawnPoint;
+        }
+      },
+      partInfo(x,y,z,id){return bedPartInfo(x,y,z,id);}
+    },
+    persistence: {
+      configureAdapters(adapters){
+        testPersistenceAdapters=adapters||{};
+        idb=testPersistenceAdapters.idb||null;
+        saveRaw=testPersistenceAdapters.saveRaw||null;
+        lastBak=Number(testPersistenceAdapters.lastBak)||0;
+        saveWriteQueue=Promise.resolve();saveRevision=0;
+      },
+      encode(payload){return encodeSave(payload);},
+      valid(value){return saveOk(value);},
+      persist(value,urgent){return persistSave(value,!!urgent);},
+      initialize(){return initStorage();},
+      flush(){return saveWriteQueue;},
+      snapshot(){return {saveRaw,saveRevision,lastBak,hasIdb:!!idb};}
+    },
+    performance: {
+      snapshot(){
+        const gl=renderer.getContext();
+        return {
+          deviceMemory:DEVICE_MEMORY_GB,maxRenderDistance:MAX_RENDER_DISTANCE,
+          maxDevicePixelRatio:MAX_DEVICE_PIXEL_RATIO,renderDistance:rd,
+          contextAttributes:gl.getContextAttributes?gl.getContextAttributes():null,
+          startupReady:ready,spawnChunks:readyCount(),centerMeshed:window.KubomirStartupAudit.snapshot().centerMeshed
+        };
+      }
+    },
+    startup: { snapshot(){return window.KubomirStartupAudit.snapshot();} },
+    entities: {
+      snapshot(){return {mobs:Object.keys(MOBS),bosses:Object.keys(MOBS).filter(k=>MOBS[k]&&MOBS[k].boss),models:Object.keys(MODEL)};},
+      endermanSeesPlayer(input){
+        const old={world,yaw:P.yaw,pitch:P.pitch,camera:camera.position.clone()};
+        try{
+          world={raycast(){return input.blocked?{t:Math.max(0,input.distance-1)}:null;}};
+          camera.position.set(input.origin.x,input.origin.y,input.origin.z);
+          P.yaw=input.yaw||0;P.pitch=input.pitch||0;
+          return endermanSeesPlayer({x:input.target.x,y:input.target.y,z:input.target.z},input.distance||Math.hypot(input.target.x-input.origin.x,input.target.y-input.origin.y,input.target.z-input.origin.z));
+        } finally {world=old.world;P.yaw=old.yaw;P.pitch=old.pitch;camera.position.copy(old.camera);}
+      }
+    },
+    adventure: {
+      snapshot(){
+        const v=window.KubomirV9||{};
+        const methods=['applyPotion','modifyAttackDamage','modifyBlockDrops','modifyIncomingDamage','noteDimensionVisit','snapshot','load','update','tameTarget'];
+        return {version:v.version||null,methods:Object.fromEntries(methods.map(k=>[k,typeof v[k]==='function'])),
+          dungeonArchetypes:Array.isArray(v.dungeonArchetypes)?v.dungeonArchetypes.map(d=>({key:d.key,name:d.name,dimension:d.dimension})):[],
+          snapshotData:typeof v.snapshot==='function'?v.snapshot():null};
+      }
+    }
+  });
+  Object.freeze(testApi);
+}
+
 
 initStorage().catch(function(e){console.warn('storage',e);}).then(async function(){if(window.KubomirV8&&window.KubomirV8.backupLegacySave)await window.KubomirV8.backupLegacySave();boot();});
 }
