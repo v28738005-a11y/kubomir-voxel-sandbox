@@ -5,6 +5,9 @@ const { spawnSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
 const checks = [
+  ['syntax: state context', '--check', 'src/core/state.js'],
+  ['syntax: extension API', '--check', 'src/core/extension-api.js'],
+  ['syntax: ESM entrypoint', '--check', 'src/main.js'],
   ['syntax: content registries', '--check', 'src/content/registries-expansion.js'],
   ['syntax: adventure systems', '--check', 'src/systems/adventure.js'],
   ['syntax: core engine', '--check', 'src/core/game.js'],

@@ -21,6 +21,9 @@ const missingLocalReferences = localReferences.filter((reference) => {
 });
 
 const requiredPaths = [
+  'src/main.js',
+  'src/core/state.js',
+  'src/core/extension-api.js',
   'src/core/game.js',
   'src/content/registries-expansion.js',
   'src/systems/adventure.js',
@@ -34,15 +37,24 @@ const missingRequiredPaths = requiredPaths.filter((relativePath) => {
   return !fs.existsSync(path.join(root, relativePath));
 });
 
-const scriptOrder = [
-  './src/content/registries-expansion.js',
-  './src/systems/adventure.js',
-  './src/core/game.js'
-];
-const actualLocalScripts = [...html.matchAll(/<script\s+src=["']([^"']+)["']/g)]
+const scriptOrder = ['./src/main.js'];
+const actualLocalScriptTags = [...html.matchAll(/<script\\b([^>]*)>/gi)]
+  .map((match) => {
+    const attributes = match[1];
+    const src = (attributes.match(/\\bsrc=["']([^"']+)["']/i) || [])[1] || null;
+    const type = (attributes.match(/\\btype=["']([^"']+)["']/i) || [])[1] || 'classic';
+    return { src, type };
+  })
+  .filter((script) => script.src && script.src.startsWith('./'));
+const actualLocalScripts = actualLocalScriptTags.map((script) => script.src);
+const correctScriptOrder = JSON.stringify(actualLocalScripts) === JSON.stringify(scriptOrder);
+const correctModuleEntry = actualLocalScriptTags.length === 1 &&
+  actualLocalScriptTags[0].type === 'module';
+const threeScript = [...html.matchAll(/<script\\b([^>]*)>/gi)]
   .map((match) => match[1])
-  .filter((reference) => reference.startsWith('./'));
-const correctScriptOrder = scriptOrder.every((reference, index) => actualLocalScripts[index] === reference);
+  .find((attributes) => /cdnjs\\.cloudflare\\.com\\/ajax\\/libs\\/three\\.js\\/0\\.160\\.0\\/three\\.min\\.js/.test(attributes));
+const threeRemainsClassic = !!threeScript && !/\\btype=["']module["']/i.test(threeScript);
+
 
 const markdownFiles = [];
 const ignoredMarkdownDirectories = new Set([
@@ -97,6 +109,9 @@ const report = {
   actualLocalScripts,
   expectedScriptOrder: scriptOrder,
   correctScriptOrder,
+  actualLocalScriptTags,
+  correctModuleEntry,
+  threeRemainsClassic,
   legacyFoldersRemoved,
   markdownFilesChecked: markdownFiles.length,
   brokenMarkdownLinks
@@ -104,7 +119,9 @@ const report = {
 
 assert.deepEqual(missingLocalReferences, [], 'All local HTML assets must exist');
 assert.deepEqual(missingRequiredPaths, [], 'All expected project sections must exist');
-assert.equal(correctScriptOrder, true, 'Runtime script order must remain unchanged');
+assert.equal(correctScriptOrder, true, 'Only the native ESM main entrypoint may be referenced locally from HTML');
+assert.equal(correctModuleEntry, true, 'The single local entrypoint must use type=module');
+assert.equal(threeRemainsClassic, true, 'Three.js 0.160.0 must remain a classic CDN script before the ESM entrypoint');
 assert.equal(versionConsistent, true, 'HTML, content registry and adventure modules must report the same release version');
 assert.equal(legacyFoldersRemoved, true, 'Old flat js/ and css/ folders must not remain');
 assert.deepEqual(brokenMarkdownLinks, [], 'All local Markdown links must resolve');
