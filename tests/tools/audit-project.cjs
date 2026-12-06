@@ -38,11 +38,11 @@ const missingRequiredPaths = requiredPaths.filter((relativePath) => {
 });
 
 const scriptOrder = ['./src/main.js'];
-const actualLocalScriptTags = [...html.matchAll(/<script\\b([^>]*)>/gi)]
+const actualLocalScriptTags = [...html.matchAll(/<script\b([^>]*)>/gi)]
   .map((match) => {
     const attributes = match[1];
-    const src = (attributes.match(/\\bsrc=["']([^"']+)["']/i) || [])[1] || null;
-    const type = (attributes.match(/\\btype=["']([^"']+)["']/i) || [])[1] || 'classic';
+    const src = (attributes.match(/\bsrc=["']([^"']+)["']/i) || [])[1] || null;
+    const type = (attributes.match(/\btype=["']([^"']+)["']/i) || [])[1] || 'classic';
     return { src, type };
   })
   .filter((script) => script.src && script.src.startsWith('./'));
@@ -50,11 +50,10 @@ const actualLocalScripts = actualLocalScriptTags.map((script) => script.src);
 const correctScriptOrder = JSON.stringify(actualLocalScripts) === JSON.stringify(scriptOrder);
 const correctModuleEntry = actualLocalScriptTags.length === 1 &&
   actualLocalScriptTags[0].type === 'module';
-const threeScript = [...html.matchAll(/<script\\b([^>]*)>/gi)]
+const threeScript = [...html.matchAll(/<script\b([^>]*)>/gi)]
   .map((match) => match[1])
-  .find((attributes) => /cdnjs\\.cloudflare\\.com\\/ajax\\/libs\\/three\\.js\\/0\\.160\\.0\\/three\\.min\\.js/.test(attributes));
-const threeRemainsClassic = !!threeScript && !/\\btype=["']module["']/i.test(threeScript);
-
+  .find((attributes) => /cdnjs\.cloudflare\.com\/ajax\/libs\/three\.js\/0\.160\.0\/three\.min\.js/.test(attributes));
+const threeRemainsClassic = !!threeScript && !/\btype=["']module["']/i.test(threeScript);
 
 const markdownFiles = [];
 const ignoredMarkdownDirectories = new Set([
