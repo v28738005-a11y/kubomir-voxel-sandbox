@@ -8174,7 +8174,7 @@ if(window.KubomirV8&&typeof window.KubomirV8.install==='function'){
 // Kubomir v10 living-world systems connect to the stable v7/v8 engine through this adapter.
 if(window.KubomirV9&&typeof window.KubomirV9.install==='function'){
   try{window.KubomirV9.install({
-    ID:ID,IT:IT,T:T,defs:defs,items:items,RECIPES:RECIPES,shaped:shaped,
+    ID:ID,IT:IT,T:T,defs:defs,items:items,RECIPES:RECIPES,item:item,shaped:shaped,
     MOBS:MOBS,MODEL:MODEL,mobs:mobs,villagers:villagers,inventory:inv,armor:armor,
     content:window.KubomirV8&&window.KubomirV8.content,
     QUEST_DEF:QUEST_DEF,QUEST_STORY:QUEST_STORY,getQuestState:()=>questState,

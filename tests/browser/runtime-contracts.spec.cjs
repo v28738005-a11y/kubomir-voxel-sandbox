@@ -104,6 +104,7 @@ test('V8 and Adventure extension APIs are installed and preserve v11 dungeon cat
   expect(result.v8.hasContent).toBe(true);
   expect(result.v8.hasMigrator).toBe(true);
   expect(result.adventure.version).toBe('12.5.0');
+  expect(result.adventure.installError).toBeNull();
   expect(
     result.adventure.functions,
     `Adventure installation error: ${result.adventure.installError || 'no diagnostic'}`
