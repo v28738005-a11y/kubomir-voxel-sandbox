@@ -110,6 +110,7 @@ Expected: Node regression runner exits 0; Playwright Chromium tests pass; world 
 - `npm run test:all` runs unit tests and then browser tests.
 - Playwright base URL is `http://127.0.0.1:4173`; its `webServer` starts `node tests/tools/static-server.cjs`.
 - Smoke test reads the existing `window.KubomirStartupAudit.snapshot()` contract; the test does not inject a fake game engine.
+- Playwright default test timeout is `120_000` ms; `world-hashes.spec.cjs` uses `test.setTimeout(180_000)` for its 36 real chunk-generation cases.
 
 - [ ] **Step 1: Add a failing browser smoke test.** Create `tests/browser/game-smoke.spec.cjs` with these assertions: navigate to `/`; wait up to 90 seconds for `window.KubomirStartupAudit.snapshot().ready === true`; require `centerMeshed === true`, `spawnChunks === 9`, `webglContextLost === false`; require `#bPlay` to be enabled; click `#bPlay`; wait until the audit snapshot reports `state === 'play'`. Fail on uncaught page errors.
 - [ ] **Step 2: Run the smoke test before the harness exists.**
@@ -119,7 +120,7 @@ Expected: FAIL because Playwright/config/server setup is not installed yet.
 
 - [ ] **Step 3: Add the minimal package scripts and Playwright dependency.** Add `@playwright/test` as a dev dependency and pin it through the generated lockfile. Add scripts `test:unit`, `test:browser`, `test:all`. Keep Node regression tests as `.cjs` so they continue to work before the ESM migration.
 - [ ] **Step 4: Implement the static HTTP server.** Serve files from repository root on port 4173, map HTML/JS/CSS/JSON/PNG MIME types, reject path traversal, and stop cleanly on SIGINT/SIGTERM.
-- [ ] **Step 5: Configure Playwright Chromium.** Use headless Chromium, `baseURL: 'http://127.0.0.1:4173'`, start the static server via `webServer`, and install/use Chromium with WebGL enabled. Start with `--enable-webgl`, `--ignore-gpu-blocklist`, `--use-gl=angle`, `--use-angle=swiftshader`, and `--enable-unsafe-swiftshader`; keep only flags confirmed necessary by the actual CI run.
+- [ ] **Step 5: Configure Playwright Chromium.** Use headless Chromium, `baseURL: 'http://127.0.0.1:4173'`, global test timeout `120_000` ms, start the static server via `webServer`, and install/use Chromium with WebGL enabled. Start with `--enable-webgl`, `--ignore-gpu-blocklist`, `--use-gl=angle`, `--use-angle=swiftshader`, and `--enable-unsafe-swiftshader`; keep only flags confirmed necessary by the actual CI run.
 - [ ] **Step 6: Run the smoke test and correct only real runtime/setup failures.**
 
 Run: `npx playwright test tests/browser/game-smoke.spec.cjs`  
@@ -149,6 +150,7 @@ git commit -m "test: add Playwright game startup smoke"
 **Interfaces:**
 - Test facade is present only when URL query contains `test-api=1`; ordinary game sessions must not expose it.
 - `window.KubomirTestAPI.generateChunkSnapshot(seed, dimension, cx, cz)` creates an isolated `World`, calls the production `genChunk`, and returns a canonical JSON-safe object containing: `seed`, `dimension`, `cx`, `cz`, `blocks`, `top`, `lights`, and sorted chunk-local `tiles`, `crops`, `flows` entries. It must not reuse or mutate the active play world.
+- The capture/test runner uses the browser only to evaluate the production generator; canonical JSON hashing runs in Node via `node:crypto`. The 36-case Playwright test timeout is `180_000` ms.
 - Hash algorithm is Node `crypto.createHash('sha256').update(JSON.stringify(snapshot)).digest('hex')`.
 - Fixture metadata contains `gameVersion: "12.5.0"`, `saveSchema: 11`, `algorithm: "sha256-json-v1"`, `sourceCommit: "e47b07e6ae999c20a282a240c1d8094ff7fcf4cb"`, and the 36 case records.
 
@@ -192,7 +194,8 @@ git commit -m "test: record Kubomir world generation baselines"
 **Interfaces:**
 - All tests that previously read/extracted `src/core/game.js` exercise the test facade or runtime APIs; tests must not read the file contents.
 - Keep module-level V8/V9 tests that exercise their installers directly, but replace assertions about core source text with adapter/runtime behavior.
-- The test facade may expose read-only references for registries/helpers and controlled adapters for save/portal test scenarios; it must never ship in ordinary sessions.
+- The test facade shape is `registries: { ID, IT, T, BIOME, BNAME }`, `portals: { candidateCenters, entryDelay, activateFrame }`, `geometry: { partBoxes }`, `icons: { blockIcon, iconFor }`, `persistence: { configureAdapters, persist, initialize, flush, snapshot }`, `performance: { snapshot }`, `startup: { snapshot }`, plus read-only entity/content diagnostics needed by the migrated tests. It must never ship in ordinary sessions.
+- Persistence test adapters replace only storage boundaries; the test invokes the production `persistSave`/`initStorage` implementation. Portal and geometry tests invoke production helpers with fixture dependencies, never copied implementations.
 - Test names preserve the original behavior contract; e.g. portal plane/orientation coverage, save queue ordering, icon/shape parity, performance guardrails, startup gating, End encounter/fishing behavior, bed placement, fluids and world polish.
 
 - [ ] **Step 1: Add behavior tests for portals.** Test all three frame planes, all twelve final-eye positions, both End and Aether portal frame IDs, 3×3 activation, and entry delays: Nether `1.4`, End `.08`, Aether `.08`.
