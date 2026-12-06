@@ -9,9 +9,12 @@ Working branch: `refactor/modular-architecture`
 - GitHub repository operations are performed through the connected GitHub integration.
 - A local repository clone could not be created in this environment because outbound DNS/network access to github.com is unavailable.
 - Repository Node/Playwright tests are verified by GitHub Actions; no local Node/Playwright result is claimed.
-- TinyFish browser baseline against the currently deployed main site completed: page loaded without uncaught errors, WebGL canvas visible, startup audit reached ready, nine spawn chunks were prepared, and Play became enabled. The test did not start a game.
+- The branch is isolated from `main`; no PR or merge has been created.
 
-## Tasks
-- Task 1 / Stage 1A: complete — Playwright startup smoke, static test server, npm scripts/lock and CI workflow are committed. GitHub Actions run `47663728121` completed successfully.
-- Task 2 / Stage 1B: baseline captured — 36 SHA-256 hashes were produced by the real Chromium test API from source commit `e47b07e6ae999c20a282a240c1d8094ff7fcf4cb` (3 seeds × 4 dimensions × 3 chunk coordinates) and stored in `tests/fixtures/world-generation.v12.5.0.json`. The generator implementation was byte-compared against main after removing the isolated test adapter and found identical. Full CI run `47664588453` passed.
-- Task 3 / Stage 1C: in progress — ten regression tests that extracted code from the monolithic core have been converted to Playwright runtime suites, and a source-scraping guard is included in `tests/run-all.cjs`. Latest CI `47668196187`: 20/21 browser tests passed. The sole remaining failure exposed a real pre-existing adapter defect: the core called `KubomirV9.install(api)` without the `item` registration function, although Adventure installer uses `api.item()`. Added `item:item` to the V9 adapter and added a regression assertion that the installer reports no error. This restores the intended Adventure runtime installation rather than weakening the test.
+## Completed
+- Stage 1A: Playwright startup smoke, static test server, npm scripts/lock and CI workflow. CI run `47663728121` completed successfully.
+- Stage 1B: captured 36 SHA-256 golden hashes from source commit `e47b07e6ae999c20a282a240c1d8094ff7fcf4cb` (3 seeds × 4 dimensions × 3 chunk coordinates), stored in `tests/fixtures/world-generation.v12.5.0.json`. Generator algorithm remained unchanged. CI run `47664588453` passed.
+- Stage 1C: ten tests which extracted code from `game.js` replaced with browser/runtime behavior checks. Source-scraping guard added. Fixed V9 adapter omission of `item`. CI run `47668780415` passed: Node suite passed and 21/21 Playwright tests passed, including startup-to-play, stable hashes, save recovery, Adventure install, portals and mechanics.
+
+## In progress
+- Stage 2 / Task 4: native ESM bootstrap. RED test added first in `tests/browser/esm-bootstrap.spec.cjs`; the test expects exactly one local module entrypoint, explicit bootstrap order, the V8/V9 compatibility APIs and the existing startup audit contract. The previous HTML still has the three classic local script tags, so the first CI run is expected to fail at this new assertion.
