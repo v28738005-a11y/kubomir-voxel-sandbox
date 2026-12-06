@@ -41,9 +41,13 @@ kubomir/
 │   ├── styles/main.css            # интерфейс и адаптивные панели
 │   └── reference/                 # референсы и концепт-арт
 ├── src/
-│   ├── core/game.js               # движок, мир, чанки, физика, рендер, сохранения
-│   ├── content/registries-expansion.js # реестры блоков, предметов, рецептов и биомов
-│   └── systems/adventure.js       # RPG, станции, алхимия, подземелья и события
+│   ├── main.js                    # native ESM composition root and ordered bootstrap
+│   ├── core/
+│   │   ├── state.js               # stable app/world/player/UI/entity state slices
+│   │   ├── extension-api.js       # V8/V9 compatibility installation boundary
+│   │   └── game.js                # core runtime (being split in later stages)
+│   ├── content/registries-expansion.js # V8 block/item/recipe/biome installer
+│   └── systems/adventure.js       # V9 RPG, stations, alchemy, dungeons and events
 ├── tests/
 │   ├── regression/                # автоматические проверки механик и совместимости
 │   ├── tools/                     # диагностические дампы и аудит структуры
@@ -55,9 +59,12 @@ kubomir/
 
 ### Игровые модули и порядок загрузки
 
-`index.html` подключает скрипты в строгом порядке: сначала `src/content/registries-expansion.js` (реестры контента), затем `src/systems/adventure.js` (расширенные игровые системы), и последним `src/core/game.js` (инициализация движка). Не меняйте порядок без проверки зависимостей: модули используют общие глобальные реестры и точки интеграции.
+`index.html` загружает Three.js 0.160.0 как classic CDN script, затем одну локальную точку входа `<script type="module" src="./src/main.js">`. ESM bootstrap динамически импортирует V8 content installer, затем V9 Adventure installer и только после них — core runtime. Порядок проверяется Playwright smoke-тестом и статическим аудитом. Сборщик не нужен: браузер загружает модули напрямую с GitHub Pages или локального HTTP-сервера.
 
-- `src/core/game.js` — основной движок: `World`, чанки, физика, рендер, измерения, боссы, жители, кровати и сохранения.
+- `src/main.js` — composition root: создаёт состояние, импортирует расширения в строгом порядке и явно запускает runtime.
+- `src/core/state.js` — стабильные срезы состояния приложения, мира, игрока, UI и сущностей.
+- `src/core/extension-api.js` — контролируемая совместимая граница для существующих V8/V9 installers.
+- `src/core/game.js` — текущий core runtime: `World`, чанки, физика, рендер, измерения, боссы, жители, кровати и сохранения; будет разделён в следующих этапах.
 - `src/content/registries-expansion.js` — новые ID блоков и предметов, рецепты, биомы, текстурные данные и расширенная генерация.
 - `src/systems/adventure.js` — зачарования, зелья, рабочие станции, 12 комплексов, события мира, карта, бестиарий, фауна и репутация поселений.
 - `assets/styles/main.css` — стили игрового интерфейса.
@@ -66,13 +73,15 @@ kubomir/
 
 ### Тесты
 
-Из корня проекта запустите полный набор одной командой:
+Для полного набора Node-регрессий и Chromium browser tests установите dev-зависимости и запустите:
 
 ```bash
-node tests/run-all.cjs
+npm ci
+npx playwright install --with-deps chromium
+npm run test:all
 ```
 
-Отдельные сценарии находятся в `tests/regression/`: runtime-проверка станций, зелий и зачарований, регрессия контента, генерация подземелий, порталы, рыбалка, жидкости, кровати и миграция сохранений. Диагностические скрипты для выгрузки реестров находятся в `tests/tools/`.
+Только Node-проверки можно выполнить командой `npm run test:unit`; браузерные — `npm run test:browser`. Сама игра по-прежнему запускается статическим HTTP-сервером без npm install и сборщика.
 
 ## Исходная контентная база v8.5.4
 
