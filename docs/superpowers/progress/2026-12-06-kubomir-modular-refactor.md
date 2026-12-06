@@ -7,14 +7,21 @@ Working branch: `refactor/modular-architecture`
 
 ## Environment
 - GitHub repository operations are performed through the connected GitHub integration.
-- A local repository clone could not be created in this environment because outbound DNS/network access to github.com is unavailable.
+- A local repository clone could not be created in this environment because outbound network access to github.com is unavailable.
 - Repository Node/Playwright tests are verified by GitHub Actions; no local Node/Playwright result is claimed.
 - The branch is isolated from `main`; no PR or merge has been created.
 
 ## Completed
 - Stage 1A: Playwright startup smoke, static test server, npm scripts/lock and CI workflow. CI run `47663728121` completed successfully.
 - Stage 1B: captured 36 SHA-256 golden hashes from source commit `e47b07e6ae999c20a282a240c1d8094ff7fcf4cb` (3 seeds × 4 dimensions × 3 chunk coordinates), stored in `tests/fixtures/world-generation.v12.5.0.json`. Generator algorithm remained unchanged. CI run `47664588453` passed.
-- Stage 1C: ten tests which extracted code from `game.js` replaced with browser/runtime behavior checks. Source-scraping guard added. Fixed V9 adapter omission of `item`. CI run `47668780415` passed: Node suite passed and 21/21 Playwright tests passed, including startup-to-play, stable hashes, save recovery, Adventure install, portals and mechanics.
+- Stage 1C: ten tests which extracted code from `game.js` replaced with browser/runtime behavior checks. Source-scraping guard added. Fixed V9 adapter omission of `item`. CI run `47668780415` passed: Node suite passed and 21/21 Playwright tests passed.
 
-## In progress
-- Stage 2 / Task 4: native ESM bootstrap. RED test added first in `tests/browser/esm-bootstrap.spec.cjs`; the test expects exactly one local module entrypoint, explicit bootstrap order, the V8/V9 compatibility APIs and the existing startup audit contract. The previous HTML still has the three classic local script tags, so the first CI run is expected to fail at this new assertion.
+## Stage 2 / Task 4 implementation in progress
+- Added `src/main.js`, `src/core/state.js`, `src/core/extension-api.js`. Core state provides stable `app`, `world`, `player`, `ui`, `entities`, registry, module and extension slices.
+- `main.js` sequentially imports V8 content, V9 Adventure and then the core engine; the ESM entrypoint explicitly awaits exported `startGame()`.
+- `game.js` now imports the state/extension APIs, routes legacy V8/V9 installer calls through the compatibility boundary and no longer starts storage/game loop as an import side effect.
+- `index.html` retains Three.js 0.160.0 as a classic CDN script and now has only one local script: `./src/main.js` with `type="module"`. `package.json` sets `type: module`; tools and tests retain `.cjs` and remain CommonJS.
+- Static project audit and Node syntax checks now cover all new ESM files and enforce the single module entrypoint / classic Three.js CDN contract.
+- README and `docs/PROJECT_STRUCTURE.md` describe the native ESM bootstrap and test commands.
+- The RED test for this stage was confirmed by CI run `47669968206`: it reported the old three local classic scripts instead of the expected single ESM entrypoint. Twenty other browser tests passed; the icon audit timed out at its 120-second default during that loaded run. It now waits for startup readiness and has a dedicated 300-second timeout; the full icon assertions are retained.
+- Next gate: GitHub Actions full `npm run test:all` on the native ESM implementation; verify ESM import order/startup, all browser behavior specs and 36/36 generation hashes.
