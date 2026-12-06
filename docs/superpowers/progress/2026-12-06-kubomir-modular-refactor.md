@@ -12,4 +12,5 @@ Working branch: `refactor/modular-architecture`
 - TinyFish browser baseline against the currently deployed main site completed: page loaded without uncaught errors, WebGL canvas visible, startup audit reached ready, nine spawn chunks were prepared, and Play became enabled. The test did not start a game.
 
 ## Tasks
-- Task 1 / Stage 1A: in progress — Playwright startup smoke, static test server, npm scripts/lock, and CI workflow are being introduced. Completion requires an actual successful GitHub Actions run for the commit.
+- Task 1 / Stage 1A: complete — Playwright startup smoke, static test server, npm scripts/lock and CI workflow are committed. GitHub Actions run `47663728121` completed successfully: all existing Node regressions, project audit and the Chromium startup-to-play smoke passed.
+- Task 2 / Stage 1B: in progress — the 36-case deterministic world-generation test is being added before the test-only facade and baseline fixture. Generator algorithms remain untouched.
