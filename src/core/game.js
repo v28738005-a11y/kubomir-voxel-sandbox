@@ -2054,7 +2054,7 @@ if (typeof window !== 'undefined' &&
         flows: jsonSafe(entriesForChunk(world.flows))
       };
     }
-  });
+  };
 }
 
 /* ---------- меш чанка ---------- */
