@@ -1,8 +1,14 @@
 
+import { getCoreState } from './state.js';
+import { getExtensionApi } from './extension-api.js';
+
 'use strict';
 if(typeof THREE==='undefined'){
   if(!document.getElementById('engineError'))document.body.insertAdjacentHTML('afterbegin','<style>#engineError{position:fixed;z-index:99999;inset:0;background:#12161a;color:#e9efe4;padding:24px;font:16px monospace;display:grid;place-content:center;text-align:center}</style><div id=engineError><h2>Не удалось загрузить 3D-движок</h2><p>Для запуска этой версии нужен Three.js. Проверьте подключение к интернету и обновите страницу.</p></div>');
 }else{
+const coreState = getCoreState(window);
+const extensionApi = getExtensionApi(window);
+coreState.app.phase = 'core-initializing';
 /* ================= ДАННЫЕ: блоки, предметы, рецепты ================= */
 const CS=16,H=192,SEA=48,CH=CS*CS*H;
 // Keep the chunk cache within a predictable memory envelope. A chunk's block
@@ -5026,6 +5032,13 @@ function startWorld(sd,saved){
   lastKey='';seed=sd;dimension=saved&&['overworld','nether','end','aether'].includes(saved.dimension)?saved.dimension:'overworld';dimWorlds={overworld:null,nether:null,end:null,aether:null};pendingDims=saved&&saved.dims?saved.dims:null;portalReturn=saved&&saved.portalReturn?saved.portalReturn:null;dimDrops={overworld:[],nether:[],end:[],aether:[]};
   const dimSalt={nether:0x5f3759df,end:0x3c6ef372,aether:0x1bf5a9d7};
   world=new World(dimension==='overworld'?sd:(sd^(dimSalt[dimension]||0)),dimension);dimWorlds[dimension]=world;
+  coreState.world.instance = world;
+  coreState.world.dimension = dimension;
+  coreState.world.seed = sd;
+  coreState.player.instance = P;
+  coreState.entities.mobs = mobs;
+  coreState.entities.villagers = villagers;
+  coreState.entities.projectiles = arrows;
   if(dimension==='end'){const c=world.column(-36,0);spawn={x:-32.5,y:c.h+1.01,z:.5};}
   else if(dimension==='aether'){const c=world.column(24,0);spawn={x:27.5,y:c.h+1.01,z:.5};}
   else spawn=findSpawn(world);
@@ -8161,7 +8174,7 @@ function boot(){
 
 // Kubomir v8.2 expansion module: registered after the v7 core is fully defined.
 if(window.KubomirV8&&typeof window.KubomirV8.install==='function'){
-  try{window.KubomirV8.install({
+  try{extensionApi.installContent(window.KubomirV8,{
     ID:ID,IT:IT,T:T,defs:defs,items:items,RECIPES:RECIPES,BIOME:BIOME,BNAME:BNAME,
     SOLID:SOLID,OPAQUE:OPAQUE,LIQ:LIQ,PART:PART,WOOLS:WOOLS,
     def:def,item:item,shaped:shaped,atlasCv:atlasCv,atlasTex:atlasTex,avgCol:avgCol,
@@ -8173,7 +8186,7 @@ if(window.KubomirV8&&typeof window.KubomirV8.install==='function'){
 
 // Kubomir v10 living-world systems connect to the stable v7/v8 engine through this adapter.
 if(window.KubomirV9&&typeof window.KubomirV9.install==='function'){
-  try{window.KubomirV9.install({
+  try{extensionApi.installAdventure(window.KubomirV9,{
     ID:ID,IT:IT,T:T,defs:defs,items:items,RECIPES:RECIPES,item:item,shaped:shaped,
     MOBS:MOBS,MODEL:MODEL,mobs:mobs,villagers:villagers,inventory:inv,armor:armor,
     content:window.KubomirV8&&window.KubomirV8.content,
@@ -8607,6 +8620,27 @@ if (typeof window !== 'undefined' && window.KubomirTestAPI &&
 }
 
 
-initStorage().catch(function(e){console.warn('storage',e);}).then(async function(){if(window.KubomirV8&&window.KubomirV8.backupLegacySave)await window.KubomirV8.backupLegacySave();boot();});
+window.KubomirRuntime = Object.freeze({
+  async start() {
+    if (coreState.bootstrap.started) return coreState;
+    coreState.app.phase = 'loading-storage';
+    await initStorage().catch(function(e){console.warn('storage',e);});
+    if (window.KubomirV8 && window.KubomirV8.backupLegacySave) {
+      await window.KubomirV8.backupLegacySave();
+    }
+    boot();
+    extensionApi.markRuntimeStarted();
+    coreState.app.phase = 'world-loading';
+    return coreState;
+  }
+});
 }
 }
+
+export async function startGame() {
+  if (!window.KubomirRuntime || typeof window.KubomirRuntime.start !== 'function') {
+    throw new Error('Kubomir runtime has not been initialized (Three.js may be unavailable)');
+  }
+  return window.KubomirRuntime.start();
+}
+

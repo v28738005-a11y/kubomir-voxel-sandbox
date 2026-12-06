@@ -14,5 +14,6 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.2"
-  }
+  },
+  "type": "module"
 }
