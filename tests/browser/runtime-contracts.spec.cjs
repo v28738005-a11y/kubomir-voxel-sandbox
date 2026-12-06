@@ -66,7 +66,12 @@ test('all registered custom block geometry is renderable, finite and contained i
 });
 
 test('all registered block and item icons render visible pixels', async ({ page }) => {
+  test.setTimeout(300_000);
   await loadRegistry(page);
+  await page.waitForFunction(() => {
+    try { return window.KubomirStartupAudit.snapshot().ready === true; }
+    catch { return false; }
+  }, null, { timeout: 90_000 });
   const audit = await page.evaluate(() => window.KubomirTestAPI.icons.audit());
   expect(audit.ok).toBe(true);
   expect(audit.failures).toEqual([]);

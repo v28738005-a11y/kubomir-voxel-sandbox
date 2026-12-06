@@ -31,8 +31,7 @@ test('native ESM entrypoint installs extensions in order before starting the gam
     }
     await entry.bootstrapPromise;
     return {
-      audit: window.KubomirBootstrapAudit?.snapshot?.() || null,
-      startup: window.KubomirStartupAudit?.snapshot?.() || null
+      audit: window.KubomirBootstrapAudit?.snapshot?.() || null
     };
   });
 
@@ -45,9 +44,24 @@ test('native ESM entrypoint installs extensions in order before starting the gam
     'adventure-attached',
     'runtime-started'
   ]);
-  expect(result.startup.ready).toBe(true);
-  expect(result.startup.centerMeshed).toBe(true);
-  expect(result.startup.spawnChunks).toBe(9);
-  expect(result.startup.webglContextLost).toBe(false);
+  expect(result.audit.modules).toEqual({
+    contentLoaded: true,
+    adventureLoaded: true,
+    coreLoaded: true
+  });
+  expect(result.audit.extensions).toEqual({
+    contentInstalled: true,
+    adventureInstalled: true,
+    adventureAttached: true
+  });
+  await page.waitForFunction(() => {
+    try { return window.KubomirStartupAudit.snapshot().ready === true; }
+    catch { return false; }
+  }, null, { timeout: 90_000 });
+  const startup = await page.evaluate(() => window.KubomirStartupAudit.snapshot());
+  expect(startup.ready).toBe(true);
+  expect(startup.centerMeshed).toBe(true);
+  expect(startup.spawnChunks).toBe(9);
+  expect(startup.webglContextLost).toBe(false);
   expect(pageErrors).toEqual([]);
 });
