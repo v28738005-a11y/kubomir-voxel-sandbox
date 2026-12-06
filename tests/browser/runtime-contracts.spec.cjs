@@ -29,7 +29,7 @@ test('release registries retain stable IDs, valid aliases and content metadata',
   }
   expect(registry.ids.BED_FOOT_0).toBe(240);
   expect(registry.ids.BED_HEAD_3).toBe(247);
-  expect(registry.biomeNames.length).toBeGreaterThan(35);
+  expect(registry.content.activeBiomes).toBeGreaterThanOrEqual(42);
 });
 
 test('all registered custom block geometry is renderable, finite and contained in its voxel', async ({ page }) => {
