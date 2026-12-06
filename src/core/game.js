@@ -385,7 +385,8 @@ function stackMax(id){const it=itemMetaSafe(id);return defs[id]?64:(it&&it.stack
 function isBlockItem(id){const meta=items[id];return !!defs[id]||!!(meta&&Number.isInteger(meta.placeBlock)&&defs[meta.placeBlock]);}
 function creativeCategoryMatches(id,isBlock,tab){
   const meta=items[id]||{},placeDef=Number.isInteger(meta.placeBlock)?defs[meta.placeBlock]:null;
-  const nm=((infoName(id)||'')+' '+(placeDef&&placeDef.name||'')).toLowerCase();
+  const baseInfo=info(id);
+  const nm=((baseInfo&&baseInfo.name||('item'+id))+' '+(placeDef&&placeDef.name||'')).toLowerCase();
   const category=String(meta.category||'').toLowerCase();
   const equipment=!!(meta.tool||meta.armor!==undefined||meta.shield||meta.dmg||meta.bow||meta.fishing);
   if(tab==='all')return true;
@@ -8547,7 +8548,10 @@ if (typeof window !== 'undefined' && window.KubomirTestAPI &&
           state:fishingState,showMsg,sfx,sfxTwang};
         let casted=false,phaseAfterCast=null,phaseAfterLanding=null;
         try{
-          world=fakeWorld({blocks:[[0,10,-2,ID.WATER],[0,10,-3,ID.WATER],[0,10,-4,ID.WATER]]});
+          world=fakeWorld({blocks:[
+            [0,10,-2,ID.WATER],[0,10,-3,ID.WATER],[0,10,-4,ID.WATER],
+            [0,9,-2,ID.WATER],[0,9,-3,ID.WATER],[0,9,-4,ID.WATER]
+          ]});
           gameMode='creative';inv[sel]={id:IT.FISHING_ROD,n:1,d:0};P.yaw=0;P.pitch=0;
           camera.position.set(0,10,0);fishingState=null;
           showMsg=function(){};sfx=function(){};sfxTwang=function(){};
@@ -8588,6 +8592,7 @@ if (typeof window !== 'undefined' && window.KubomirTestAPI &&
         const v=window.KubomirV9||{};
         const methods=['applyPotion','modifyAttackDamage','modifyBlockDrops','modifyIncomingDamage','noteDimensionVisit','snapshot','load','update','tameTarget'];
         return {version:v.version||null,methods:Object.fromEntries(methods.map(k=>[k,typeof v[k]==='function'])),
+          functions:Object.keys(v).filter(k=>typeof v[k]==='function'),
           dungeonArchetypes:Array.isArray(v.dungeonArchetypes)?v.dungeonArchetypes.map(d=>({key:d.key,name:d.name,dimension:d.dimension})):[],
           snapshotData:typeof v.snapshot==='function'?v.snapshot():null};
       }

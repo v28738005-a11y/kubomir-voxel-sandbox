@@ -104,7 +104,12 @@ test('V8 and Adventure extension APIs are installed and preserve v11 dungeon cat
   expect(result.v8.hasContent).toBe(true);
   expect(result.v8.hasMigrator).toBe(true);
   expect(result.adventure.version).toBe('12.5.0');
-  for (const method of Object.values(result.adventure.methods)) expect(method).toBe(true);
+  for (const method of [
+    'applyPotion','modifyAttackDamage','modifyIncomingDamage','modifyBlockDrops',
+    'noteDimensionVisit','snapshot','load','tameTarget','update','updateBoat'
+  ]) {
+    expect(result.adventure.functions, `Adventure public method ${method}`).toContain(method);
+  }
 
   const dungeons = result.adventure.dungeonArchetypes;
   expect(dungeons).toHaveLength(12);
