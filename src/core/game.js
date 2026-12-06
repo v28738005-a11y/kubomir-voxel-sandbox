@@ -8440,8 +8440,12 @@ if (typeof window !== 'undefined' && window.KubomirTestAPI &&
         const type=input.type==='end'?'end':'aether';
         const ring=(input.ring||[]).map(p=>p.slice());
         const frameId=type==='end'?ID.END_PORTAL_FRAME_BLOCK:ID.AETHER_PORTAL_STONE;
-        const fixture=fakeWorld({blocks:ring.map(p=>[p[0],p[1],p[2],frameId]).concat(input.blocks||[])});
         const point=input.activate||ring[0];
+        const filledId=type==='end'?ID.END_FRAME_FILLED:ID.AETHER_FRAME_FILLED;
+        const fixture=fakeWorld({blocks:ring.map(p=>[
+          p[0],p[1],p[2],
+          p[0]===point[0]&&p[1]===point[1]&&p[2]===point[2]?frameId:filledId
+        ]).concat(input.blocks||[])});
         const previous={world,held:inv[sel],mode:gameMode,awaitExit:portalAwaitExit,timer:portalTimer,saveGame,questProgress,sfx,showMsg};
         let result=false;
         try{

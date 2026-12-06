@@ -8,6 +8,7 @@ const checks = [
   ['syntax: content registries', '--check', 'src/content/registries-expansion.js'],
   ['syntax: adventure systems', '--check', 'src/systems/adventure.js'],
   ['syntax: core engine', '--check', 'src/core/game.js'],
+  ['test hygiene: no core source scraping', 'tests/regression/test-no-source-scraping.cjs'],
   ['regression: content and world generation', 'tests/regression/test-v10-content.cjs'],
   ['runtime: stations, potions and enchantments', 'tests/regression/test-runtime-mechanics.cjs'],
   ['saves: ordered IndexedDB writes and urgent snapshot fallback', 'tests/regression/test-save-queue.cjs'],
