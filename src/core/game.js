@@ -8537,6 +8537,48 @@ if (typeof window !== 'undefined' && window.KubomirTestAPI &&
         } finally {world=old.world;P.yaw=old.yaw;P.pitch=old.pitch;camera.position.copy(old.camera);}
       }
     },
+    fishing: {
+      exerciseWaterCast(){
+        const previous={world,held:inv[sel],mode:gameMode,yaw:P.yaw,pitch:P.pitch,camera:camera.position.clone(),
+          state:fishingState,showMsg,sfx,sfxTwang};
+        let casted=false,phaseAfterCast=null,phaseAfterLanding=null;
+        try{
+          world=fakeWorld({blocks:[[0,10,-2,ID.WATER],[0,10,-3,ID.WATER],[0,10,-4,ID.WATER]]});
+          gameMode='creative';inv[sel]={id:IT.FISHING_ROD,n:1,d:0};P.yaw=0;P.pitch=0;
+          camera.position.set(0,10,0);fishingState=null;
+          showMsg=function(){};sfx=function(){};sfxTwang=function(){};
+          casted=castFishingRod();phaseAfterCast=fishingState&&fishingState.phase;
+          if(casted)updateFishing(.5);
+          phaseAfterLanding=fishingState&&fishingState.phase;
+          if(fishingState)stopFishing();
+          return {casted,phaseAfterCast,phaseAfterLanding};
+        } finally{
+          if(fishingState)stopFishing();
+          world=previous.world;inv[sel]=previous.held;gameMode=previous.mode;P.yaw=previous.yaw;P.pitch=previous.pitch;
+          camera.position.copy(previous.camera);fishingState=previous.state;
+          showMsg=previous.showMsg;sfx=previous.sfx;sfxTwang=previous.sfxTwang;
+        }
+      },
+      loot(){return fishingLoot().slice();}
+    },
+    pearls: {
+      exerciseThrow(){
+        const previous={held:inv[sel],mode:gameMode,cooldown:pearlCooldown,arrows:arrows.length};
+        try{
+          inv[sel]={id:IT.ENDER_PEARL,n:1,d:0};gameMode='creative';pearlCooldown=0;
+          const ok=throwEnderPearl(),made=arrows.slice(previous.arrows);
+          const result={ok,cooldown:pearlCooldown,projectiles:made.length};
+          for(const a of made){if(a.m){scene.remove(a.m);if(a.m.geometry)a.m.geometry.dispose();if(a.m.material)a.m.material.dispose();}}
+          arrows.splice(previous.arrows);
+          pearlCooldown=previous.cooldown;
+          return result;
+        } finally{
+          for(const a of arrows.slice(previous.arrows))if(a.m)scene.remove(a.m);
+          arrows.splice(previous.arrows);
+          inv[sel]=previous.held;gameMode=previous.mode;pearlCooldown=previous.cooldown;
+        }
+      }
+    },
     adventure: {
       snapshot(){
         const v=window.KubomirV9||{};
@@ -8545,6 +8587,10 @@ if (typeof window !== 'undefined' && window.KubomirTestAPI &&
           dungeonArchetypes:Array.isArray(v.dungeonArchetypes)?v.dungeonArchetypes.map(d=>({key:d.key,name:d.name,dimension:d.dimension})):[],
           snapshotData:typeof v.snapshot==='function'?v.snapshot():null};
       }
+    },
+    extensions: {
+      migrateLegacySave(value){return window.KubomirV8.migrateLegacySave(jsonCopy(value));},
+      version8(){return {version:window.KubomirV8&&window.KubomirV8.version||null,hasContent:!!(window.KubomirV8&&window.KubomirV8.content),hasMigrator:!!(window.KubomirV8&&typeof window.KubomirV8.migrateLegacySave==='function')};}
     }
   });
   Object.freeze(testApi);
