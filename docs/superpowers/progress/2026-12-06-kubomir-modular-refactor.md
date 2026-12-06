@@ -13,5 +13,5 @@ Working branch: `refactor/modular-architecture`
 
 ## Tasks
 - Task 1 / Stage 1A: complete — Playwright startup smoke, static test server, npm scripts/lock and CI workflow are committed. GitHub Actions run `47663728121` completed successfully: all existing Node regressions, project audit and the Chromium startup-to-play smoke passed.
-- Task 2 / Stage 1B: in progress — a query-gated, isolated world snapshot API has been added after the `World` class. Generator algorithms remain untouched. The test can print the 36 computed hashes when the fixture is absent; the dedicated capture tool writes only with `UPDATE_WORLD_BASELINE=1`.
-- Test-first evidence: CI run `47664026026` passed the pre-existing Node regression suite and browser startup smoke, then failed at the expected missing `KubomirTestAPI` gate before the facade commit.
+- Task 2 / Stage 1B: baseline captured — 36 SHA-256 hashes were produced by the real Chromium test API from source commit `e47b07e6ae999c20a282a240c1d8094ff7fcf4cb` (3 seeds × 4 dimensions × 3 chunk coordinates) and stored in `tests/fixtures/world-generation.v12.5.0.json`. No world-generation implementation was moved or edited; `game.js` only gained a `?test-api=1` guarded adapter after the `World` class. CI run `47664354497` confirmed all legacy tests and startup smoke passed, and printed the 36 captured hashes before failing intentionally because this fixture had not yet been committed.
+- The capture script writes the fixture only when `UPDATE_WORLD_BASELINE=1`; normal tests never update it.

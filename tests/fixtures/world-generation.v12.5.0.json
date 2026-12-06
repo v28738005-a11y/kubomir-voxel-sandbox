@@ -1,0 +1,260 @@
+{
+  "gameVersion": "12.5.0",
+  "saveSchema": 11,
+  "algorithm": "sha256-json-v1",
+  "sourceCommit": "e47b07e6ae999c20a282a240c1d8094ff7fcf4cb",
+  "cases": [
+    {
+      "seed": 1,
+      "dimension": "overworld",
+      "cx": 0,
+      "cz": 0,
+      "sha256": "c86a3f9081ff8a5bb13c790e1f39406989b483dbfd960324adcb125c727198e7"
+    },
+    {
+      "seed": 1,
+      "dimension": "overworld",
+      "cx": 12,
+      "cz": -7,
+      "sha256": "466d4b90482b1641060beefc06adeb5b72a06a37049eec4f31946239c98cf29d"
+    },
+    {
+      "seed": 1,
+      "dimension": "overworld",
+      "cx": -41,
+      "cz": 29,
+      "sha256": "f15a9c6e9b29e2ac00471bbcb6bddb56b7ce586516bdb461e120a2585e789f05"
+    },
+    {
+      "seed": 1,
+      "dimension": "nether",
+      "cx": 0,
+      "cz": 0,
+      "sha256": "3c02f6b3d941ccccd1b8d52f1977cf49274557011bf533c9f633ee568e8c3951"
+    },
+    {
+      "seed": 1,
+      "dimension": "nether",
+      "cx": 12,
+      "cz": -7,
+      "sha256": "dceeb8edd662c3842f55a0bdc10ea0cd15f2aeec9e8aaa013b87ad6176a14490"
+    },
+    {
+      "seed": 1,
+      "dimension": "nether",
+      "cx": -41,
+      "cz": 29,
+      "sha256": "b1c680351969a7e1b380656a6cbcb51a181843672ac6379ef25acad5959ed6b7"
+    },
+    {
+      "seed": 1,
+      "dimension": "end",
+      "cx": 0,
+      "cz": 0,
+      "sha256": "e76c04cf1e80a6fa3a976021506cb09b3f7230bf3001259ef2092186ef7c3cc6"
+    },
+    {
+      "seed": 1,
+      "dimension": "end",
+      "cx": 12,
+      "cz": -7,
+      "sha256": "40bcb882e1cdd69118aa0e48a3a216b769a5dc33c89f14a0db9840410a409eea"
+    },
+    {
+      "seed": 1,
+      "dimension": "end",
+      "cx": -41,
+      "cz": 29,
+      "sha256": "fe6a8df159930bdf3e4d280798c9da9d566f25d9b1668483f253f68f76770cd1"
+    },
+    {
+      "seed": 1,
+      "dimension": "aether",
+      "cx": 0,
+      "cz": 0,
+      "sha256": "8fe7ac06f7f72fb5792fd26a7de60a16be80f96390ea0f148c46b816cc8ab787"
+    },
+    {
+      "seed": 1,
+      "dimension": "aether",
+      "cx": 12,
+      "cz": -7,
+      "sha256": "32ba415aa444a90a63086494ec21f531144b8016db12e562d60844b7959d79a5"
+    },
+    {
+      "seed": 1,
+      "dimension": "aether",
+      "cx": -41,
+      "cz": 29,
+      "sha256": "0bb994f662badcd0cc3ca6fc205d6feec777246409befd7e506cac3d1a35f670"
+    },
+    {
+      "seed": 123456789,
+      "dimension": "overworld",
+      "cx": 0,
+      "cz": 0,
+      "sha256": "ab4b73a49371231ef404263f38a5114e1317aa13f2d39e5728fa4060e644d0c2"
+    },
+    {
+      "seed": 123456789,
+      "dimension": "overworld",
+      "cx": 12,
+      "cz": -7,
+      "sha256": "8fb9d563ca0867b62f423e97ff9f377a59ae49b926f4feff5c27031062154ad6"
+    },
+    {
+      "seed": 123456789,
+      "dimension": "overworld",
+      "cx": -41,
+      "cz": 29,
+      "sha256": "81496fdee73a8f1bdc0b4a8bef6e91f9c7cebe88576eecfb561aa86be1f648ce"
+    },
+    {
+      "seed": 123456789,
+      "dimension": "nether",
+      "cx": 0,
+      "cz": 0,
+      "sha256": "f56eb6169f8800975a0f5436f4e54d3d7b732688a883f5f48702c0283940270f"
+    },
+    {
+      "seed": 123456789,
+      "dimension": "nether",
+      "cx": 12,
+      "cz": -7,
+      "sha256": "fd96b88307519fcabe6790d77e34d390441af264a9dda24bbbadfa3592e51310"
+    },
+    {
+      "seed": 123456789,
+      "dimension": "nether",
+      "cx": -41,
+      "cz": 29,
+      "sha256": "d196e092116427c23422dc9e3e4cc8f9156eecd673a29bafaa04173aa995f1d8"
+    },
+    {
+      "seed": 123456789,
+      "dimension": "end",
+      "cx": 0,
+      "cz": 0,
+      "sha256": "e63fb7e00352eb840c9810cc9d0f16b1e4ed5e3b4a7476b676b40e45adce22ad"
+    },
+    {
+      "seed": 123456789,
+      "dimension": "end",
+      "cx": 12,
+      "cz": -7,
+      "sha256": "f4abfeb08a1f317a1867711ac49e987e66f8224598f16f80b60535e52e9523b9"
+    },
+    {
+      "seed": 123456789,
+      "dimension": "end",
+      "cx": -41,
+      "cz": 29,
+      "sha256": "0f360e5e22e1610c0ca0d983571c9bf1365233a306cf58b1533fa5283770b583"
+    },
+    {
+      "seed": 123456789,
+      "dimension": "aether",
+      "cx": 0,
+      "cz": 0,
+      "sha256": "0289f9d50016f6bad2b9953d35f00b1d32969c0be2e1e03c3a7995bd778eeb87"
+    },
+    {
+      "seed": 123456789,
+      "dimension": "aether",
+      "cx": 12,
+      "cz": -7,
+      "sha256": "1402b4fea05d0aff16c98737fa1e058abef17596e7dd2ba5c61e909da1685a11"
+    },
+    {
+      "seed": 123456789,
+      "dimension": "aether",
+      "cx": -41,
+      "cz": 29,
+      "sha256": "ccc047895e37968a7c81fbc83e125656b6c3bf0ebe4d1cd47e5b072846e19af2"
+    },
+    {
+      "seed": 20261206,
+      "dimension": "overworld",
+      "cx": 0,
+      "cz": 0,
+      "sha256": "d3d35bf08dd4c335a96f35624b5cdc30401daa68afd1640e15fbc1c8ac153c9d"
+    },
+    {
+      "seed": 20261206,
+      "dimension": "overworld",
+      "cx": 12,
+      "cz": -7,
+      "sha256": "c3abf03f6aab2e5ab6caa0a9b61153183266c3adcf886cdf5efe03637e58f4d8"
+    },
+    {
+      "seed": 20261206,
+      "dimension": "overworld",
+      "cx": -41,
+      "cz": 29,
+      "sha256": "02933b984f13862d7cf48d3be051be3d9edd3d49868d8a8ab65b6f3b9da01e93"
+    },
+    {
+      "seed": 20261206,
+      "dimension": "nether",
+      "cx": 0,
+      "cz": 0,
+      "sha256": "9fafe94e85ec0238e165f62ce1ff4decdff7515baddd98584009e66e4106b872"
+    },
+    {
+      "seed": 20261206,
+      "dimension": "nether",
+      "cx": 12,
+      "cz": -7,
+      "sha256": "0172170183fa1cfc59bf62f7a10a645d4b6e3554df0fa2764d0b4b9921e00e88"
+    },
+    {
+      "seed": 20261206,
+      "dimension": "nether",
+      "cx": -41,
+      "cz": 29,
+      "sha256": "d6ec0fbcd2a062f66bb89a177e0d0ed39a6123f6a68ec47a096fbceab56c9e2f"
+    },
+    {
+      "seed": 20261206,
+      "dimension": "end",
+      "cx": 0,
+      "cz": 0,
+      "sha256": "b9f619beeac5cef4343d7782a360db3f7d0e1fb7e89d6150aec624ba0fa84a46"
+    },
+    {
+      "seed": 20261206,
+      "dimension": "end",
+      "cx": 12,
+      "cz": -7,
+      "sha256": "3f1f1be1aeebb633eb0ed9e8e8d9469779eb8308c8bf2184706bbae9aa278b8b"
+    },
+    {
+      "seed": 20261206,
+      "dimension": "end",
+      "cx": -41,
+      "cz": 29,
+      "sha256": "6b90c963b0fcd5477fd5bcca92e068d25988f4db7811d6ca4bb494a26f91939b"
+    },
+    {
+      "seed": 20261206,
+      "dimension": "aether",
+      "cx": 0,
+      "cz": 0,
+      "sha256": "598efb05713ec20667e2278354ff8e1e1a76f89a58def5af4e6cf1d58439779a"
+    },
+    {
+      "seed": 20261206,
+      "dimension": "aether",
+      "cx": 12,
+      "cz": -7,
+      "sha256": "161fda1d760bb216fe13518be0d9781ead273bbca1b13417ca1081f72c16b149"
+    },
+    {
+      "seed": 20261206,
+      "dimension": "aether",
+      "cx": -41,
+      "cz": 29,
+      "sha256": "1ff0bdf1793f100326160df86341dd6eedfd119f4f7340288c6da3c428858e32"
+    }
+  ]
+}
