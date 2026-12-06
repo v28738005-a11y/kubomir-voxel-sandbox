@@ -25,15 +25,22 @@ test('world generation remains byte-for-byte stable across seeds, dimensions and
     return typeof window.KubomirTestAPI?.generateChunkSnapshot === 'function';
   }, null, { timeout: 15_000 });
 
-  expect(fs.existsSync(FIXTURE_PATH), 'the immutable v12.5.0 baseline fixture must exist').toBe(true);
-  const fixture = JSON.parse(fs.readFileSync(FIXTURE_PATH, 'utf8'));
-  expect(fixture.gameVersion).toBe('12.5.0');
-  expect(fixture.saveSchema).toBe(11);
-  expect(fixture.algorithm).toBe('sha256-json-v1');
-  expect(fixture.sourceCommit).toBe(SOURCE_COMMIT);
-  expect(fixture.cases).toHaveLength(SEEDS.length * DIMENSIONS.length * CHUNK_COORDINATES.length);
+  const fixtureExists = fs.existsSync(FIXTURE_PATH);
+  const fixture = fixtureExists
+    ? JSON.parse(fs.readFileSync(FIXTURE_PATH, 'utf8'))
+    : null;
+  let expected = new Map();
 
-  const expected = new Map(fixture.cases.map(record => [caseKey(record), record.sha256]));
+  if (fixture) {
+    expect(fixture.gameVersion).toBe('12.5.0');
+    expect(fixture.saveSchema).toBe(11);
+    expect(fixture.algorithm).toBe('sha256-json-v1');
+    expect(fixture.sourceCommit).toBe(SOURCE_COMMIT);
+    expect(fixture.cases).toHaveLength(SEEDS.length * DIMENSIONS.length * CHUNK_COORDINATES.length);
+    expected = new Map(fixture.cases.map(record => [caseKey(record), record.sha256]));
+  }
+
+  const generatedCases = [];
   for (const seed of SEEDS) {
     for (const dimension of DIMENSIONS) {
       for (const [cx, cz] of CHUNK_COORDINATES) {
@@ -50,12 +57,31 @@ test('world generation remains byte-for-byte stable across seeds, dimensions and
           .createHash('sha256')
           .update(JSON.stringify(snapshot))
           .digest('hex');
-        const key = caseKey({ seed, dimension, cx, cz });
-        expect(expected.has(key), `baseline fixture is missing ${key}`).toBe(true);
-        expect(actualHash, `world-generation hash changed for ${key}`).toBe(expected.get(key));
+        const record = { seed, dimension, cx, cz, sha256: actualHash };
+        generatedCases.push(record);
+        if (fixture) {
+          const key = caseKey(record);
+          expect(expected.has(key), `baseline fixture is missing ${key}`).toBe(true);
+          expect(actualHash, `world-generation hash changed for ${key}`).toBe(expected.get(key));
+        }
       }
     }
   }
 
+  if (!fixture) {
+    const baseline = {
+      gameVersion: '12.5.0',
+      saveSchema: 11,
+      algorithm: 'sha256-json-v1',
+      sourceCommit: SOURCE_COMMIT,
+      cases: generatedCases
+    };
+    console.log('WORLD_GENERATION_BASELINE_JSON_BEGIN');
+    console.log(JSON.stringify(baseline, null, 2));
+    console.log('WORLD_GENERATION_BASELINE_JSON_END');
+  }
+
+  expect(fixture, 'baseline fixture must be captured from the unchanged v12.5.0 generator; JSON output above contains actual values').not.toBeNull();
+  expect(generatedCases).toHaveLength(36);
   expect(pageErrors).toEqual([]);
 });

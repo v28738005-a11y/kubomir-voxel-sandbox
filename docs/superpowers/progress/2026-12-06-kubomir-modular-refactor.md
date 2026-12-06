@@ -13,4 +13,5 @@ Working branch: `refactor/modular-architecture`
 
 ## Tasks
 - Task 1 / Stage 1A: complete — Playwright startup smoke, static test server, npm scripts/lock and CI workflow are committed. GitHub Actions run `47663728121` completed successfully: all existing Node regressions, project audit and the Chromium startup-to-play smoke passed.
-- Task 2 / Stage 1B: in progress — the 36-case deterministic world-generation test is being added before the test-only facade and baseline fixture. Generator algorithms remain untouched.
+- Task 2 / Stage 1B: in progress — a query-gated, isolated world snapshot API has been added after the `World` class. Generator algorithms remain untouched. The test can print the 36 computed hashes when the fixture is absent; the dedicated capture tool writes only with `UPDATE_WORLD_BASELINE=1`.
+- Test-first evidence: CI run `47664026026` passed the pre-existing Node regression suite and browser startup smoke, then failed at the expected missing `KubomirTestAPI` gate before the facade commit.
