@@ -8386,7 +8386,7 @@ if (typeof window !== 'undefined' && window.KubomirTestAPI &&
       opaque:!!d.opaque,liquid:!!d.liquid,part:!!d.part,cross:!!d.cross,
       shape:d.shape||null,dropItemId:d.dropItemId||null,hard:d.hard
     })),
-    itemDefs: items.map((item,id)=>item?Object.assign({id:id},item):null).filter(Boolean).map(v=>({
+    itemDefs: Object.keys(items).map(rawId=>{const id=Number(rawId),item=items[rawId];return Object.assign({id:id},item);}).filter(Boolean).map(v=>({
       id:v.id,name:v.name,stack:v.stack||64,placeBlock:Number.isInteger(v.placeBlock)?v.placeBlock:null,
       category:v.category||null,tool:v.tool||null,armor:v.armor===undefined?null:v.armor,
       potion:!!v.potion,enchantment:!!v.enchantment,enchantKey:v.enchantKey||null,
