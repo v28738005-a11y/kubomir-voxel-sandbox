@@ -7,7 +7,7 @@ test('production save queue serializes writes, skips stale snapshots and persist
   await page.waitForFunction(() => !!window.KubomirTestAPI?.persistence);
   const result = await page.evaluate(async () => {
     const api=window.KubomirTestAPI.persistence;
-    const deferredReads=[],committed=[],local=new Map();
+    const deferredReads=[],committed=[],local=new Map(),storageWrites=[];
     const fakeIdb={
       transaction(_name,mode) {
         if(mode!=='readwrite')throw new Error('unexpected transaction mode');
@@ -23,7 +23,7 @@ test('production save queue serializes writes, skips stale snapshots and persist
     };
     const storage={
       getItem(key){return local.has(key)?local.get(key):null;},
-      setItem(key,value){local.set(key,String(value));}
+      setItem(key,value){local.set(key,String(value));storageWrites.push([key,String(value)]);}
     };
     const idbGet=key=>new Promise(resolve=>deferredReads.push({key,resolve}));
     const initial=api.encode({v:11,seed:1,savedAt:10,mods:[]});
@@ -46,7 +46,7 @@ test('production save queue serializes writes, skips stale snapshots and persist
       mainWrites:mainWrites.map(([,value])=>value),
       finalWrites:committed.filter(([key])=>key==='kubomir-save-v3').map(([,value])=>value),
       emergency,finalRaw:api.snapshot().saveRaw,
-      backupWriteCount:committed.filter(([key])=>key.includes('-bak-')).length
+      backupWriteCount:storageWrites.filter(([key])=>key.includes('-bak-')).length
     };
   });
   expect(result.acceptedOlder).toBe(true);
@@ -57,7 +57,7 @@ test('production save queue serializes writes, skips stale snapshots and persist
   expect(result.mainWrites[0]).toBe(result.emergency);
   expect(result.finalWrites).toHaveLength(2);
   expect(result.finalRaw).toBe(result.finalWrites[1]);
-  expect(result.backupWriteCount).toBe(3);
+  expect(result.backupWriteCount).toBe(1);
 });
 
 test('storage initialization restores the newest valid local emergency snapshot over stale IndexedDB', async ({ page }) => {

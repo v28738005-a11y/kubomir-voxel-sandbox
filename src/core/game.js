@@ -8524,7 +8524,7 @@ if (typeof window !== 'undefined' && window.KubomirTestAPI &&
           deviceMemory:DEVICE_MEMORY_GB,maxRenderDistance:MAX_RENDER_DISTANCE,
           maxDevicePixelRatio:MAX_DEVICE_PIXEL_RATIO,renderDistance:rd,
           contextAttributes:gl.getContextAttributes?gl.getContextAttributes():null,
-          startupReady:ready,spawnChunks:readyCount(),centerMeshed:window.KubomirStartupAudit.snapshot().centerMeshed
+          startupReady:ready,spawnChunks:world?readyCount():0,centerMeshed:window.KubomirStartupAudit.snapshot().centerMeshed
         };
       }
     },
