@@ -8201,7 +8201,7 @@ if(window.KubomirV9&&typeof window.KubomirV9.install==='function'){
       else if(old==='inv'){show('inv',true);renderInv();}
       window.__kubomirV9PrevState=null;
     }
-  });}catch(v9err){console.error('Kubomir v9 adventure module failed',v9err);}
+  });}catch(v9err){window.__kubomirV9InstallError=String(v9err&&v9err.stack||v9err&&v9err.message||v9err);console.error('Kubomir v9 adventure module failed',v9err);}
 }
 
 /* ---------- P1: per-block material detail pass for the complete atlas ---------- */
@@ -8593,6 +8593,7 @@ if (typeof window !== 'undefined' && window.KubomirTestAPI &&
         const methods=['applyPotion','modifyAttackDamage','modifyBlockDrops','modifyIncomingDamage','noteDimensionVisit','snapshot','load','update','tameTarget'];
         return {version:v.version||null,methods:Object.fromEntries(methods.map(k=>[k,typeof v[k]==='function'])),
           functions:Object.keys(v).filter(k=>typeof v[k]==='function'),
+          installError:window.__kubomirV9InstallError||null,
           dungeonArchetypes:Array.isArray(v.dungeonArchetypes)?v.dungeonArchetypes.map(d=>({key:d.key,name:d.name,dimension:d.dimension})):[],
           snapshotData:typeof v.snapshot==='function'?v.snapshot():null};
       }

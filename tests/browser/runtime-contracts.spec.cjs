@@ -77,16 +77,16 @@ test('all registered block and item icons render visible pixels', async ({ page 
 
 test('creative catalogue filters expose stations, potions, enchantments and decor', async ({ page }) => {
   const registry = await loadRegistry(page);
-  const visible = await page.evaluate(content => {
-    const api=window.KubomirTestAPI;
+  const visible = await page.evaluate(data => {
+    const api=window.KubomirTestAPI,content=data.content;
     return {
       stations:content.stations.every(id=>api.icons.categoryMatches(id,false,'stations')),
       potions:content.potionCatalog.every(item=>api.icons.categoryMatches(item.itemId,false,'potions')),
       enchantments:content.enchantments.every(item=>api.icons.categoryMatches(item.itemId,false,'enchantments')),
       decor:content.decor.every(id=>api.icons.categoryMatches(id,false,'decor')),
-      all:registry.itemDefs.every(item=>api.icons.categoryMatches(item.id,false,'all'))
+      all:data.itemDefs.every(item=>api.icons.categoryMatches(item.id,false,'all'))
     };
-  }, registry.content);
+  }, registry);
   expect(visible.stations).toBe(true);
   expect(visible.potions).toBe(true);
   expect(visible.enchantments).toBe(true);
@@ -104,6 +104,10 @@ test('V8 and Adventure extension APIs are installed and preserve v11 dungeon cat
   expect(result.v8.hasContent).toBe(true);
   expect(result.v8.hasMigrator).toBe(true);
   expect(result.adventure.version).toBe('12.5.0');
+  expect(
+    result.adventure.functions,
+    `Adventure installation error: ${result.adventure.installError || 'no diagnostic'}`
+  ).not.toEqual(['install']);
   for (const method of [
     'applyPotion','modifyAttackDamage','modifyIncomingDamage','modifyBlockDrops',
     'noteDimensionVisit','snapshot','load','tameTarget','update','updateBoat'
