@@ -45,11 +45,21 @@ const actualLocalScripts = [...html.matchAll(/<script\s+src=["']([^"']+)["']/g)]
 const correctScriptOrder = scriptOrder.every((reference, index) => actualLocalScripts[index] === reference);
 
 const markdownFiles = [];
+const ignoredMarkdownDirectories = new Set([
+  '.git',
+  'node_modules',
+  'coverage',
+  'playwright-report',
+  'test-results'
+]);
 function walkMarkdown(directory) {
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     const absolute = path.join(directory, entry.name);
-    if (entry.isDirectory()) walkMarkdown(absolute);
-    else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) markdownFiles.push(absolute);
+    if (entry.isDirectory()) {
+      if (!ignoredMarkdownDirectories.has(entry.name)) walkMarkdown(absolute);
+    } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) {
+      markdownFiles.push(absolute);
+    }
   }
 }
 walkMarkdown(root);
