@@ -415,41 +415,47 @@ git commit -m "refactor: split rendering and audio systems"
 - Create: `src/gameplay/player.js`
 - Create: `src/gameplay/inventory.js`
 - Create: `src/gameplay/interactions.js`
+- Create: `src/gameplay/fishing.js`
+- Create: `src/gameplay/index.js` and `src/entities/index.js`
 - Create: `src/entities/mobs.js`
 - Create: `src/entities/bosses.js`
 - Create: `src/entities/villagers.js`
 - Create: `src/entities/projectiles.js`
 - Modify: `src/core/game.js`, `src/core/state.js`, adapter and behavior tests.
 
+**Implementation boundary:** Factories receive mutable state through getters and callbacks. Type-specific mob/boss AI and villager model/trade UI remain injected game-specific services so existing numeric tuning, models and trade tables are not rewritten during extraction. The inventory-screen DOM crafting grid and input/UI handlers are Stage 7 responsibilities.
+
 **Interfaces:**
 - `createPlayerSystem(deps)` returns player update, physics and survival methods.
 - `createInventorySystem(deps)` returns inventory, crafting and equipment operations.
-- `createInteractionSystem(deps)` returns block, portal, fishing, bucket, bed and station actions.
+- `createInteractionSystem(deps)` returns block, portal, bucket and bed actions; `createFishingSystem(deps)` owns cast/float/bite/reel/loot and visual cleanup.
 - `createMobSystem(deps)`, `createBossSystem(deps)`, `createVillagerSystem(deps)`, and `createProjectileSystem(deps)` return explicit update/spawn/dispose APIs.
 - Every factory accepts the minimum state and service interfaces it needs; no module reads coordinator-local variables directly.
 
-- [ ] **Step 1: Write failing gameplay/entity behavior tests.** Include movement collision and jump buffer/coyote time; all four bed orientations and paired removal; inventory add/consume/craft; bucket source-linked fluid collection; mob spawn/attack; boss phase transitions; villager trade; arrow/pearl/TNT cleanup.
-- [ ] **Step 2: Run focused tests and verify failure before extraction.**
+- [x] **Step 1: Write failing gameplay/entity behavior tests.** Include movement collision and jump buffer/coyote time; all four bed orientations and paired removal; inventory add/consume/craft; bucket source-linked fluid collection; mob spawn/attack; boss phase transitions; villager trade; arrow/pearl/TNT cleanup.
+- [x] **Step 2: Run focused tests and verify failure before extraction.**
 
 Run: `npx playwright test tests/browser/gameplay.spec.cjs tests/browser/entities.spec.cjs`  
 Expected: FAIL because module exports do not exist.
 
-- [ ] **Step 3: Extract player movement, physics, health, death/respawn, food and effects to `gameplay/player.js`.**
-- [ ] **Step 4: Extract inventory arrays/operations, crafting, durability and equipment-slot handling to `gameplay/inventory.js`.**
-- [ ] **Step 5: Extract block interactions, placement, portals, beds, fishing, stations and buckets to `gameplay/interactions.js`.**
-- [ ] **Step 6: Extract mobs and boss systems to `entities/mobs.js` and `entities/bosses.js`.** Keep registered type keys, HP/damage, drop tables, boss zones and phase thresholds unchanged.
-- [ ] **Step 7: Extract villagers/trading and all projectile/TNT logic.** Ensure cleanup functions dispose geometry/materials and clear world references.
-- [ ] **Step 8: Run gameplay/entity tests and verify save compatibility.**
+- [x] **Step 3: Extract player movement, physics, health, death/respawn, food and effects to `gameplay/player.js`.**
+- [x] **Step 4: Extract inventory arrays/operations, crafting, durability and equipment-slot handling to `gameplay/inventory.js`.**
+- [x] **Step 5: Extract block interactions, placement, portals, beds, fishing, stations and buckets to `gameplay/interactions.js`.**
+- [x] **Step 6: Extract mobs and boss systems to `entities/mobs.js` and `entities/bosses.js`.** Keep registered type keys, HP/damage, drop tables, boss zones and phase thresholds unchanged.
+- [x] **Step 7: Extract villagers/trading and all projectile/TNT logic.** Ensure cleanup functions dispose geometry/materials and clear world references.
+- [x] **Step 8: Run gameplay/entity tests and verify save compatibility.**
 
 Run: `npx playwright test tests/browser/gameplay.spec.cjs tests/browser/entities.spec.cjs tests/browser/save-queue.spec.cjs`  
 Expected: PASS; existing gameplay contracts and v11 saves remain intact.
 
-- [ ] **Step 9: Run Stage 6 gate.**
+- [x] **Step 9: Run Stage 6 gate.**
 
 Run: `npm run test:all`  
 Expected: all tests pass, hashes match, browser reaches playable state.
 
-- [ ] **Step 10: Commit Stage 6.**
+Verification: GitHub Actions run `47875369531` passed on `867c4d85748d63cc116ebefc7c53fb1a60077451`; Node syntax/regression/source-scraping/audit checks passed, Playwright **51/51**, and all 36 world-generation baseline hashes match.
+
+- [x] **Step 10: Commit Stage 6.**
 
 ```bash
 git add src tests
