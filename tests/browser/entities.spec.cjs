@@ -48,6 +48,33 @@ test('projectile cleanup removes its mesh and disposes every owned geometry/mate
   expect(result).toEqual({removed:1,geometries:1,materials:2,mesh:null});
 });
 
+test('boss system schedules one encounter per uncompleted site and respects dimension gates', async ({ page }) => {
+  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  const report=await page.evaluate(async () => {
+    const {createBossSystem}=await import(new URL('./src/entities/bosses.js',location.href).href);
+    const mobs=[];
+    const sites=[{key:'dragon-1',x:10,y:65,z:5}];
+    const world={_bossSites:sites};
+    const player={x:10,y:65,z:5};
+    let dimension='end',spawned=[];
+    const system=createBossSystem({
+      mobs,definitions:{end_dragon:{boss:true},aether_queen:{boss:true}},
+      updateBossZones(){},updateBoss(){},
+      spawnDragon:site=>{spawned.push(site.key);mobs.push({type:'end_dragon',x:site.x,y:site.y,z:site.z});},
+      getWorld:()=>world,getPlayer:()=>player,getDimension:()=>dimension,
+      isDead:()=>false,isSurvival:()=>true,isDefeated:()=>false
+    });
+    system.update(.016);
+    system.update(.016);
+    const afterFirstDimension=spawned.slice();
+    mobs.length=0;dimension='overworld';system.update(.016);
+    return {afterFirstDimension,afterOverworld:spawned.slice(),snapshot:system.snapshot()};
+  });
+  expect(report.afterFirstDimension).toEqual(['dragon-1']);
+  expect(report.afterOverworld).toEqual(['dragon-1']);
+  expect(report.snapshot).toEqual({dimension:'overworld',active:0,types:[]});
+});
+
 test('registered mob and boss types remain available in all world runtimes', async ({ page }) => {
   await page.goto('/?test-api=1', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => !!window.KubomirTestAPI?.entities);
@@ -85,9 +112,7 @@ test('mob, boss and villager factories route spawn, update, trade and removal th
     let trades=0;
     const villagers=[];
     const villagerSystem=villagerModule.createVillagerSystem({
-      villagers,spawnVillager:(key,x,y,z,job)=>{
-        const value={key,x,y,z,job};villagers.push(value);return value;
-      },
+      villagers,spawnVillager:(key,x,y,z,job)=>({key,x,y,z,job}),
       removeVillager(){},updateVillagers(){},syncVillagers(){},
       openTrade(){trades++;},getDimension:()=>'overworld'
     });

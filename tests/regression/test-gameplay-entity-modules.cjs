@@ -104,8 +104,8 @@ async function main() {
   const liveVillagers=[];
   const villagerSystem=villagersModule.createVillagerSystem({
     villagers:liveVillagers,getDimension:()=> 'overworld',
-    spawnVillager:(key,x,y,z,job)=>{const v={key,x,y,z,job};liveVillagers.push(v);return v;},
-    removeVillager(v){const index=liveVillagers.indexOf(v);if(index>=0)liveVillagers.splice(index,1);}
+    spawnVillager:(key,x,y,z,job)=>({key,x,y,z,job}),
+    removeVillager(){}
   });
   const villager=villagerSystem.spawn('v:1',0,0,0,'farmer');
   assert.ok(villager);

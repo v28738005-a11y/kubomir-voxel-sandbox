@@ -1587,76 +1587,16 @@ function spawnDimensionPortalPad(w,dim,x,z){
   return {x:x,y:y,z:z,arrival:{x:x+3.5,y:y+.01,z:z+.5}};
 }
 function dimensionPortalCandidateCenters(x,y,z){
-  // Любой из 12 блоков периметра может быть последним активированным.
-  // Ищем центры по всем позициям 5×5 периметра и во всех трёх плоскостях.
-  const planes=[
-    [[1,0,0],[0,1,0]], // XY — вертикальная рамка
-    [[1,0,0],[0,0,1]], // XZ — горизонтальная рамка
-    [[0,1,0],[0,0,1]]  // YZ — вертикальная рамка
-  ];
-  const out=[],seen=new Set();
-  for(const [u,v] of planes){
-    for(let a=-2;a<=2;a++)for(let b=-2;b<=2;b++){
-      if(!((Math.abs(a)===2||Math.abs(b)===2)&&!(Math.abs(a)===2&&Math.abs(b)===2)))continue;
-      const cx=x-a*u[0]-b*v[0],cy=y-a*u[1]-b*v[1],cz=z-a*u[2]-b*v[2];
-      const key=[cx,cy,cz,u.join(':'),v.join(':')].join('|');
-      if(seen.has(key))continue;seen.add(key);
-      out.push({cx:cx,cy:cy,cz:cz,u:u,v:v});
-    }
-  }
-  return out;
+  return interactionSystem.dimensionPortalCandidateCenters(x,y,z);
 }
 function dimensionPortalEntryDelay(portalBlock){
-  // End and Aether gates are horizontal floor portals: players fall through
-  // them, so they must trigger promptly. Nether portals are vertical and keep
-  // the familiar dwell delay.
-  return portalBlock===ID.NETHER_PORTAL?1.4:.08;
+  return interactionSystem.dimensionPortalEntryDelay(portalBlock);
 }
 function ensureDimensionPortalChunks(x,z){
-  if(!world||!world.chunks||typeof world.genChunk!=='function')return;
-  for(let cz=Math.floor((z-2)/CS);cz<=Math.floor((z+2)/CS);cz++)
-    for(let cx=Math.floor((x-2)/CS);cx<=Math.floor((x+2)/CS);cx++)
-      if(!world.chunks.has(K(cx,cz)))world.genChunk(cx,cz);
+  return interactionSystem.ensureDimensionPortalChunks(x,z);
 }
 function activateDimensionFrame(type,x,y,z){
-  const spec=type==='end'?{frame:ID.END_PORTAL_FRAME_BLOCK,filled:ID.END_FRAME_FILLED,eye:IT.ENDER_EYE,portal:ID.END_PORTAL_TILE,dim:'end'}
-    :{frame:ID.AETHER_PORTAL_STONE,filled:ID.AETHER_FRAME_FILLED,eye:IT.AETHER_EYE,portal:ID.AETHER_PORTAL_TILE,dim:'aether'};
-  const s=held();if(!s||s.id!==spec.eye||!world||world.get(x,y,z)!==spec.frame)return false;
-  ensureDimensionPortalChunks(x,z);
-  if(!world.setBlock(x,y,z,spec.filled))return false;
-  if(survival())consumeHeld(1);
-  let bestFilled=0,blockedInterior=false;
-  for(const c of dimensionPortalCandidateCenters(x,y,z)){
-    const ring=[];
-    for(let b=-2;b<=2;b++)for(let a=-2;a<=2;a++){
-      if(!((Math.abs(a)===2||Math.abs(b)===2)&&!(Math.abs(a)===2&&Math.abs(b)===2)))continue;
-      ring.push([c.cx+a*c.u[0]+b*c.v[0],c.cy+a*c.u[1]+b*c.v[1],c.cz+a*c.u[2]+b*c.v[2]]);
-    }
-    let filled=0;
-    for(const q of ring)if(world.get(q[0],q[1],q[2])===spec.filled)filled++;
-    if(filled>bestFilled)bestFilled=filled;
-    if(filled!==12)continue;
-    const inner=[];
-    for(let b=-1;b<=1;b++)for(let a=-1;a<=1;a++)
-      inner.push([c.cx+a*c.u[0]+b*c.v[0],c.cy+a*c.u[1]+b*c.v[1],c.cz+a*c.u[2]+b*c.v[2]]);
-    const clear=inner.every(q=>{
-      const b=world.get(q[0],q[1],q[2]);
-      return b===ID.AIR||b===ID.NETHER_PORTAL||b===spec.portal||!!(defs[b]&&defs[b].cross);
-    });
-    if(!clear){blockedInterior=true;continue;}
-    let placed=0;
-    for(const q of inner)if(world.setBlock(q[0],q[1],q[2],spec.portal)||world.get(q[0],q[1],q[2])===spec.portal)placed++;
-    if(placed!==inner.length){showMsg('Не удалось полностью открыть портал: '+placed+'/9 блоков. Проверь загруженность чанков и попробуй ещё раз.');return true;}
-    portalAwaitExit=false;portalTimer=0;
-    showMsg(type==='end'?'Портал в Край активирован!':'Портал в Эфир активирован!');
-    sfx('glass',1,type==='end'?.42:.72);
-    questProgress(type==='end'?'end_portal':'aether_portal',1);
-    saveGame();return true;
-  }
-  if(blockedInterior)showMsg('Рамка заполнена. Освободи внутреннее отверстие 3×3.');
-  else if(bestFilled>0)showMsg('Заполнено '+bestFilled+'/12 рамок. Вставь глаза в остальные блоки.');
-  else showMsg('Собери плоскую рамку 5×5 из 12 блоков без углов и вставь глаза.');
-  sfx('glass',.6,1.05);return true;
+  return interactionSystem.activateDimensionFrame(type,x,y,z);
 }
 function ensureArrivalChunks(w,x,z){
   // Только центральный чанк. Соседи будут загружены обычным stream() с бюджетом кадра.
@@ -1773,60 +1713,7 @@ function switchDimension(next){
   dimDrops[next]=[];biomeNow=-1;show('biome',false);show('hud',true);saveGame();
 }
 function activatePortal(x,y,z){
-  // v5: activatePortal — кэш рамки (ограничиваем bounding box обсидиана в радиусе 24)
-  // Разрешаем внутренний проём от 2x3 до 21x21 блоков.
-  // Угловые блоки рамки необязательны, все четыре стороны обязательны.
-  const maxW=21,maxH=21,R=24;
-  const readPlane=(axis,u,v)=>axis===0?world.get(u,v,z):world.get(x,v,u);
-  for(let axis=0;axis<2;axis++){
-    const clickU=axis===0?x:z,clickY=y;
-    // Собираем bounding box обсидиана вокруг клика
-    let minU=clickU,maxU=clickU,minV=clickY,maxV=clickY,found=false;
-    for(let du=-R;du<=R;du++)for(let dv=-R;dv<=R;dv++){
-      if(readPlane(axis,clickU+du,clickY+dv)===ID.OBSIDIAN){
-        found=true;
-        if(clickU+du<minU)minU=clickU+du;if(clickU+du>maxU)maxU=clickU+du;
-        if(clickY+dv<minV)minV=clickY+dv;if(clickY+dv>maxV)maxV=clickY+dv;
-      }
-    }
-    if(!found)continue;
-    // Ограничиваем размеры рамки найденным box
-    const boxW=Math.min(maxW,maxU-minU),boxH=Math.min(maxH,maxV-minV);
-    let best=null;
-    for(let w=2;w<=boxW;w++){
-      for(let u0=minU;u0<=maxU-w;u0++){
-        for(let h=3;h<=boxH;h++){
-          for(let v0=minV;v0<=maxV-h;v0++){
-            const left=clickU===u0-1,right=clickU===u0+w;
-            const bottom=clickY===v0-1,top=clickY===v0+h;
-            if(!(left||right||bottom||top))continue;
-            let frame=true;
-            for(let v=0;v<h&&frame;v++){
-              if(readPlane(axis,u0-1,v0+v)!==ID.OBSIDIAN||readPlane(axis,u0+w,v0+v)!==ID.OBSIDIAN)frame=false;
-            }
-            for(let u=0;u<w&&frame;u++){
-              if(readPlane(axis,u0+u,v0-1)!==ID.OBSIDIAN||readPlane(axis,u0+u,v0+h)!==ID.OBSIDIAN)frame=false;
-            }
-            if(!frame)continue;
-            for(let u=0;u<w&&frame;u++)for(let v=0;v<h;v++){
-              const b=readPlane(axis,u0+u,v0+v);
-              if(b!==ID.AIR&&b!==ID.NETHER_PORTAL&&!(defs[b]&&defs[b].cross)){frame=false;break;}
-            }
-            if(frame&&(!best||w*h<best.w*best.h))best={axis,u0,v0,w,h};
-          }
-        }
-      }
-    }
-    if(best){
-      for(let u=0;u<best.w;u++)for(let v=0;v<best.h;v++){
-        const wx=best.axis===0?best.u0+u:x;
-        const wz=best.axis===0?z:best.u0+u;
-        world.setBlock(wx,best.v0+v,wz,ID.NETHER_PORTAL);
-      }
-      return true;
-    }
-  }
-  return false;
+  return interactionSystem.activateNetherPortal(x,y,z);
 }
 function removeFishingVisuals(){
   if(!fishingState)return;
@@ -2588,7 +2475,7 @@ const { collectFluidPool, registerFluid, updateFluids } = fluidSystem;
 
 const interactionSystem=createInteractionSystem({
   getWorld:()=>world,getPlayer:()=>P,
-  IDs:ID,ITEM_IDS:IT,FD,H,defs,SOLID,PART,LIQ,
+  IDs:ID,ITEM_IDS:IT,FD,H,CS,chunkKey:K,defs,SOLID,PART,LIQ,
   getSpawnPoint:()=>spawnPoint,setSpawnPoint:value=>{spawnPoint=value;},
   yawFace,collectFluidPool,registerFluid,
   getRaycastLiquid:raycastLiquid,
@@ -2600,6 +2487,8 @@ const interactionSystem=createInteractionSystem({
   onSwing:()=>{swing=1;},
   isSurvival:()=>survival(),consumeHeld,
   onQuestProgress:(key,amount)=>questProgress(key,amount),
+  onPortalActivated:()=>{portalAwaitExit=false;portalTimer=0;},
+  onSave:()=>saveGame(),
   collides:(x,y,z,hw,height)=>collides(x,y,z,hw,height),
   getTarget:()=>target,placeableBlockId
 });
@@ -2759,19 +2648,13 @@ function spawnMobImpl(type,x,y,z){
   const d=MOBS[type];if(!d||!MODEL[type])return null;
   const m={type:type,mats:[],legs:[],arms:[],x:x,y:y,z:z,vx:0,vy:0,vz:0,yaw:Math.random()*6.28,ty:0,timer:1,walk:false,anim:0,ground:false,hp:d.hp,flash:0,cd:1,fuse:0,panic:0,burnT:0,idle:5+Math.random()*10,lastK:-1,hitX:false,hitZ:false,hw:d.hw,h:d.h,shoot:2,angry:0};
   m.g=buildMob(type,m);m.g.position.set(x,y,z);scene.add(m.g);
-  m.shadow=makeShadow(d.hw?d.hw*2.2:1);mobs.push(m);
+  m.shadow=makeShadow(d.hw?d.hw*2.2:1);
   if(window.KubomirV9&&window.KubomirV9.onMobSpawn)window.KubomirV9.onMobSpawn(m);
   return m;
 }
 function removeMobImpl(m){
   scene.remove(m.g);m.g.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose();});
   if(m.shadow){scene.remove(m.shadow);if(m.shadow.material)m.shadow.material.dispose();}
-  const i=mobs.indexOf(m);if(i>=0)mobs.splice(i,1);
-}
-function clearMobsImpl(){
-  while(mobs.length)removeMobImpl(mobs[mobs.length-1]);
-  projectileSystem.disposeAll(arrows);
-  arrows.length=0;
 }
 function rayBox(ox,oy,oz,dx,dy,dz,mn,mx){
   let t0=0,t1=1e9;const o=[ox,oy,oz],d=[dx,dy,dz];
@@ -3388,7 +3271,6 @@ const deadVillagerKeys=new Set(),villagerFlashColor=new THREE.Color(1,.25,.25);
 function removeVillagerImpl(v,dead=false){
   if(!v)return;if(dead)deadVillagerKeys.add(v.key);
   scene.remove(v.g);v.g.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose();}});
-  const i=villagers.indexOf(v);if(i>=0)villagers.splice(i,1);
 }
 function damageVillagerImpl(v,dmg,fx,fz){
   if(!v||v.hp<=0)return;v.hp-=dmg;v.flash=.28;v.panic=8;v.goalT=0;
@@ -3401,7 +3283,6 @@ function damageVillagerImpl(v,dmg,fx,fz){
     showMsg('Житель погиб');removeVillager(v,true);
   }
 }
-function clearVillagersImpl(){while(villagers.length)removeVillager(villagers[villagers.length-1]);}
 function spawnVillagerImpl(key,x,y,z,job){
   const g=new THREE.Group(),legs=[],arms=[],mats=[];const mat=c=>{const m=new THREE.MeshBasicMaterial({color:c});mats.push({m,base:new THREE.Color(c)});return m;};
   const add=(w,h,d,px,py,pz,c,parent=g)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c));m.position.set(px,py,pz);parent.add(m);return m;};
@@ -3412,7 +3293,7 @@ function spawnVillagerImpl(key,x,y,z,job){
   limb(.18,.7,.18,-.39,1.36,0,0x77543b,arms);limb(.18,.7,.18,.39,1.36,0,0x77543b,arms);
   g.position.set(x,y,z);scene.add(g);
   const v={key,x,y,z,g,legs,arms,head,mats,hp:20,maxHp:20,vx:0,vy:0,vz:0,yaw:Math.random()*6.28,phase:Math.random()*6.28,anim:0,ground:false,hw:.3,h:1.95,spd:1.45,goalX:x,goalZ:z,goalT:1+Math.random()*3,homeX:x,homeZ:z,panic:0,flash:0,workT:Math.random()*4,job:job|| (Math.random()<.5?'farmer':'wandering')};
-  villagers.push(v);return v;
+  return v;
 }
 function syncVillagersImpl(){
   if(dimension!=='overworld'){clearVillagers();return;}
@@ -5405,6 +5286,19 @@ if (typeof window !== 'undefined' && window.KubomirTestAPI &&
     portals: {
       candidateCenters(x,y,z){return dimensionPortalCandidateCenters(x,y,z).map(c=>({cx:c.cx,cy:c.cy,cz:c.cz,u:c.u.slice(),v:c.v.slice()}));},
       entryDelay(blockId){return dimensionPortalEntryDelay(blockId);},
+      activateNetherPortal(input){
+        const fixture=fakeWorld({blocks:input.blocks||[]});
+        const previous=world;
+        try{
+          world=fixture;
+          const result=activatePortal(input.x,input.y,input.z);
+          return {
+            result,
+            portalCount:Array.from(fixture.blocks.values()).filter(id=>id===ID.NETHER_PORTAL).length,
+            blocks:Array.from(fixture.blocks.entries())
+          };
+        }finally{world=previous;}
+      },
       activateFrame(input){
         const type=input.type==='end'?'end':'aether';
         const ring=(input.ring||[]).map(p=>p.slice());

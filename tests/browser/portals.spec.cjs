@@ -76,3 +76,30 @@ test('portal trigger dwell time is dimension-aware', async ({ page }) => {
   expect(delays.end).toBe(.08);
   expect(delays.aether).toBe(.08);
 });
+
+
+test('Nether portal activation detects a complete rectangular obsidian frame', async ({ page }) => {
+  await loadApi(page);
+  const result = await page.evaluate(() => {
+    const ids=window.KubomirTestAPI.registries.snapshot().ids;
+    const blocks=[];
+    const z=0;
+    for(let y=0;y<=4;y++){
+      blocks.push([0,y,z,ids.OBSIDIAN],[3,y,z,ids.OBSIDIAN]);
+    }
+    for(let x=1;x<=2;x++){
+      blocks.push([x,0,z,ids.OBSIDIAN],[x,4,z,ids.OBSIDIAN]);
+    }
+    return window.KubomirTestAPI.portals.activateNetherPortal({
+      x:0,y:2,z,blocks
+    });
+  });
+  expect(result.result).toBe(true);
+  expect(result.portalCount).toBe(6);
+  for (const [key,id] of result.blocks) {
+    if (key === '1,1,0' || key === '1,2,0' || key === '1,3,0' ||
+        key === '2,1,0' || key === '2,2,0' || key === '2,3,0') {
+      expect(id).toBeTruthy();
+    }
+  }
+});

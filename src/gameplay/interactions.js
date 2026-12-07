@@ -7,6 +7,8 @@ export function createInteractionSystem(context = {}) {
     ITEM_IDS = {},
     FD = [[0,-1],[1,0],[0,1],[-1,0]],
     H = 192,
+    CS = 16,
+    chunkKey = (cx,cz) => cx+','+cz,
     defs = [],
     SOLID = [],
     PART = [],
@@ -28,6 +30,8 @@ export function createInteractionSystem(context = {}) {
     isSurvival = () => true,
     consumeHeld = () => {},
     onQuestProgress = () => {},
+    onPortalActivated = () => {},
+    onSave = () => {},
     collides = () => false,
     getTarget = () => null,
     placeableBlockId = () => null,
@@ -227,8 +231,167 @@ export function createInteractionSystem(context = {}) {
     return true;
   }
 
+
+  function dimensionPortalCandidateCenters(x,y,z) {
+    const planes=[
+      [[1,0,0],[0,1,0]],
+      [[1,0,0],[0,0,1]],
+      [[0,1,0],[0,0,1]]
+    ];
+    const result=[],seen=new Set();
+    for(const [u,v] of planes){
+      for(let a=-2;a<=2;a++)for(let b=-2;b<=2;b++){
+        if(!((Math.abs(a)===2||Math.abs(b)===2)&&!(Math.abs(a)===2&&Math.abs(b)===2)))continue;
+        const cx=x-a*u[0]-b*v[0],cy=y-a*u[1]-b*v[1],cz=z-a*u[2]-b*v[2];
+        const key=[cx,cy,cz,u.join(':'),v.join(':')].join('|');
+        if(seen.has(key))continue;
+        seen.add(key);
+        result.push({cx,cy,cz,u,v});
+      }
+    }
+    return result;
+  }
+
+  function dimensionPortalEntryDelay(portalBlock) {
+    return portalBlock===IDs.NETHER_PORTAL ? 1.4 : .08;
+  }
+
+  function ensureDimensionPortalChunks(x,z) {
+    const currentWorld=getWorld();
+    if(!currentWorld||!currentWorld.chunks||typeof currentWorld.genChunk!=='function')return;
+    for(let cz=Math.floor((z-2)/CS);cz<=Math.floor((z+2)/CS);cz++){
+      for(let cx=Math.floor((x-2)/CS);cx<=Math.floor((x+2)/CS);cx++){
+        if(!currentWorld.chunks.has(chunkKey(cx,cz)))currentWorld.genChunk(cx,cz);
+      }
+    }
+  }
+
+  function activateDimensionFrame(type,x,y,z) {
+    const spec=type==='end'
+      ? {frame:IDs.END_PORTAL_FRAME_BLOCK,filled:IDs.END_FRAME_FILLED,eye:ITEM_IDS.ENDER_EYE,portal:IDs.END_PORTAL_TILE}
+      : {frame:IDs.AETHER_PORTAL_STONE,filled:IDs.AETHER_FRAME_FILLED,eye:ITEM_IDS.AETHER_EYE,portal:IDs.AETHER_PORTAL_TILE};
+    const stack=typeof getHeld==='function'?getHeld():null;
+    const currentWorld=world();
+    if(!stack||stack.id!==spec.eye||currentWorld.get(x,y,z)!==spec.frame)return false;
+    ensureDimensionPortalChunks(x,z);
+    if(!currentWorld.setBlock(x,y,z,spec.filled))return false;
+    if(isSurvival())consumeHeld(1);
+    let bestFilled=0,blockedInterior=false;
+    for(const center of dimensionPortalCandidateCenters(x,y,z)){
+      const ring=[];
+      for(let b=-2;b<=2;b++)for(let a=-2;a<=2;a++){
+        if(!((Math.abs(a)===2||Math.abs(b)===2)&&!(Math.abs(a)===2&&Math.abs(b)===2)))continue;
+        ring.push([
+          center.cx+a*center.u[0]+b*center.v[0],
+          center.cy+a*center.u[1]+b*center.v[1],
+          center.cz+a*center.u[2]+b*center.v[2]
+        ]);
+      }
+      let filled=0;
+      for(const q of ring)if(currentWorld.get(q[0],q[1],q[2])===spec.filled)filled++;
+      if(filled>bestFilled)bestFilled=filled;
+      if(filled!==12)continue;
+      const inner=[];
+      for(let b=-1;b<=1;b++)for(let a=-1;a<=1;a++){
+        inner.push([
+          center.cx+a*center.u[0]+b*center.v[0],
+          center.cy+a*center.u[1]+b*center.v[1],
+          center.cz+a*center.u[2]+b*center.v[2]
+        ]);
+      }
+      const clear=inner.every(q=>{
+        const block=currentWorld.get(q[0],q[1],q[2]);
+        return block===IDs.AIR||block===IDs.NETHER_PORTAL||block===spec.portal||
+          !!(defs[block]&&defs[block].cross);
+      });
+      if(!clear){blockedInterior=true;continue;}
+      let placed=0;
+      for(const q of inner){
+        if(currentWorld.setBlock(q[0],q[1],q[2],spec.portal)||currentWorld.get(q[0],q[1],q[2])===spec.portal)placed++;
+      }
+      if(placed!==inner.length){
+        onMessage('Не удалось полностью открыть портал: '+placed+'/9 блоков. Проверь загруженность чанков и попробуй ещё раз.');
+        return true;
+      }
+      onPortalActivated(type);
+      onMessage(type==='end'?'Портал в Край активирован!':'Портал в Эфир активирован!');
+      onSound('glass',1,type==='end'?.42:.72);
+      onQuestProgress(type==='end'?'end_portal':'aether_portal',1);
+      onSave();
+      return true;
+    }
+    if(blockedInterior)onMessage('Рамка заполнена. Освободи внутреннее отверстие 3×3.');
+    else if(bestFilled>0)onMessage('Заполнено '+bestFilled+'/12 рамок. Вставь глаза в остальные блоки.');
+    else onMessage('Собери плоскую рамку 5×5 из 12 блоков без углов и вставь глаза.');
+    onSound('glass',.6,1.05);
+    return true;
+  }
+
+  function activateNetherPortal(x,y,z) {
+    const currentWorld=world();
+    const maxW=21,maxH=21,R=24;
+    const readPlane=(axis,u,v)=>axis===0?currentWorld.get(u,v,z):currentWorld.get(x,v,u);
+    for(let axis=0;axis<2;axis++){
+      const clickU=axis===0?x:z,clickY=y;
+      let minU=clickU,maxU=clickU,minV=clickY,maxV=clickY,found=false;
+      for(let du=-R;du<=R;du++)for(let dv=-R;dv<=R;dv++){
+        if(readPlane(axis,clickU+du,clickY+dv)===IDs.OBSIDIAN){
+          found=true;
+          if(clickU+du<minU)minU=clickU+du;
+          if(clickU+du>maxU)maxU=clickU+du;
+          if(clickY+dv<minV)minV=clickY+dv;
+          if(clickY+dv>maxV)maxV=clickY+dv;
+        }
+      }
+      if(!found)continue;
+      const boxW=Math.min(maxW,maxU-minU),boxH=Math.min(maxH,maxV-minV);
+      let best=null;
+      for(let width=2;width<=boxW;width++){
+        for(let u0=minU;u0<=maxU-width;u0++){
+          for(let height=3;height<=boxH;height++){
+            for(let v0=minV;v0<=maxV-height;v0++){
+              const left=clickU===u0-1,right=clickU===u0+width;
+              const bottom=clickY===v0-1,top=clickY===v0+height;
+              if(!(left||right||bottom||top))continue;
+              let frame=true;
+              for(let v=0;v<height&&frame;v++){
+                if(readPlane(axis,u0-1,v0+v)!==IDs.OBSIDIAN||
+                   readPlane(axis,u0+width,v0+v)!==IDs.OBSIDIAN)frame=false;
+              }
+              for(let u=0;u<width&&frame;u++){
+                if(readPlane(axis,u0+u,v0-1)!==IDs.OBSIDIAN||
+                   readPlane(axis,u0+u,v0+height)!==IDs.OBSIDIAN)frame=false;
+              }
+              if(!frame)continue;
+              for(let u=0;u<width&&frame;u++)for(let v=0;v<height;v++){
+                const block=readPlane(axis,u0+u,v0+v);
+                if(block!==IDs.AIR&&block!==IDs.NETHER_PORTAL&&!(defs[block]&&defs[block].cross)){
+                  frame=false;break;
+                }
+              }
+              if(frame&&(!best||width*height<best.width*best.height)){
+                best={axis,u0,v0,width,height};
+              }
+            }
+          }
+        }
+      }
+      if(best){
+        for(let u=0;u<best.width;u++)for(let v=0;v<best.height;v++){
+          const wx=best.axis===0?best.u0+u:x;
+          const wz=best.axis===0?z:best.u0+u;
+          currentWorld.setBlock(wx,best.v0+v,wz,IDs.NETHER_PORTAL);
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
   return {
     isBedPart,bedPartInfo,removeBedPair,bedCellCanOccupy,placeBedCells,
-    bedSpawnSpot,useBucket,placeBedFromHeld,placeBlockAt
+    bedSpawnSpot,useBucket,placeBedFromHeld,placeBlockAt,
+    dimensionPortalCandidateCenters,dimensionPortalEntryDelay,
+    ensureDimensionPortalChunks,activateDimensionFrame,activateNetherPortal
   };
 }

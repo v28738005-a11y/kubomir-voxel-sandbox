@@ -17,7 +17,9 @@ export function createVillagerSystem(context = {}) {
     if (getDimension() !== 'overworld' || villagers.length >= maxVillagers) return null;
     if (villagers.some(villager => villager.key === key)) return null;
     if (typeof spawnVillager !== 'function') return null;
-    return spawnVillager(key,x,y,z,job);
+    const villager=spawnVillager(key,x,y,z,job);
+    if (villager && !villagers.includes(villager)) villagers.push(villager);
+    return villager || null;
   }
 
   function remove(villager,dead = false) {
