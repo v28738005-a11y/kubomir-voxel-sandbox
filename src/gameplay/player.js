@@ -18,7 +18,25 @@ export function createPlayerSystem(context = {}) {
     coyoteSeconds = .15,
     jumpVelocity = 8.6,
     getJumpVelocity = () => jumpVelocity,
-    onJump = () => {}
+    onJump = () => {},
+    getGameState = () => 'play',
+    modifyIncomingDamage = null,
+    getBlockingShield = () => null,
+    isBlocking = () => false,
+    wearShield = () => {},
+    getArmorDefense = () => 0,
+    wearArmor = () => {},
+    ignoreArmorReason = () => false,
+    onShieldBlock = () => {},
+    onHurt = () => {},
+    onHealthChange = () => {},
+    onDeath = () => {},
+    getHeld = () => null,
+    itemMeta = () => null,
+    isBlockItem = () => false,
+    consumeHeld = () => {},
+    rottenFleshId = null,
+    random = Math.random
   } = context;
 
   if (!player || typeof player !== 'object') {
@@ -169,6 +187,119 @@ export function createPlayerSystem(context = {}) {
     return tryBufferedJump(up,sprint);
   }
 
+  function takeDamage(amount,fx,fz,why) {
+    if(typeof fz==='string'){why=fz;fz=undefined;}
+    if(!isSurvival()||player.dead||player.invuln>0||getGameState()==='menu')return false;
+    let damage=Number(amount)||0;
+    if(typeof modifyIncomingDamage==='function')damage=modifyIncomingDamage(damage,why,fx,fz);
+    if(damage<=0)return false;
+
+    const shield=typeof getBlockingShield==='function'?getBlockingShield():null;
+    if(damage>0&&isBlocking()&&shield&&shield.stack){
+      damage=Math.max(1,Math.round(damage*.5));
+      wearShield(shield.stack,!!shield.isOffhand);
+      onShieldBlock();
+    }
+    if(damage>0&&!ignoreArmorReason(why||'')){
+      const defense=Math.max(0,Number(getArmorDefense())||0);
+      if(defense>0)damage=Math.max(1,Math.round(damage*(1-Math.min(.8,defense*.04))));
+      wearArmor();
+    }
+
+    player.hp-=damage;
+    player.invuln=.5;
+    onHurt(why||'');
+    if(fx!==undefined){
+      const dx=player.x-fx,dz=player.z-fz,length=Math.hypot(dx,dz)||1;
+      player.vx+=dx/length*6;
+      player.vz+=dz/length*6;
+      if(player.ground)player.vy=4.2;
+    }
+    onHealthChange();
+    if(player.hp<=0){
+      player.hp=0;
+      onDeath(why||'');
+    }
+    return true;
+  }
+
+  function eatFood() {
+    const stack=getHeld();
+    if(!stack||isBlockItem(stack.id))return false;
+    const definition=itemMeta(stack.id);
+    if(!definition||!definition.food)return false;
+    player.food=Math.min(20,player.food+definition.food);
+    player.sat=Math.min(player.food,player.sat+(definition.sat||0));
+    if(definition.heal)player.hp=Math.min(20,player.hp+definition.heal);
+    if(stack.id===rottenFleshId&&random()<.8)player.sat=0;
+    consumeHeld(1);
+    onHealthChange();
+    return true;
+  }
+
+  function updateSurvival(deltaSeconds,{sprint=false,inLava=false,eyeInWater=false,waterBreathing=false,cactusContact=null}={}) {
+    if(!isSurvival())return;
+    const dt=Math.max(0,Number(deltaSeconds)||0);
+    player.invuln=Math.max(0,(Number(player.invuln)||0)-dt);
+    player.exh=(Number(player.exh)||0)+dt*(.04+(sprint? .5:0));
+    if(player.exh>=4){
+      player.exh-=4;
+      if(player.sat>0)player.sat=Math.max(0,player.sat-1);
+      else player.food=Math.max(0,player.food-1);
+      onHealthChange();
+    }
+    if(player.food>=18&&player.hp<20){
+      player.regen=(Number(player.regen)||0)+dt;
+      if(player.regen>=3.5){
+        player.regen=0;
+        player.hp=Math.min(20,player.hp+1);
+        player.exh+=1.5;
+        onHealthChange();
+      }
+    }else player.regen=0;
+
+    if(player.food<=0){
+      player.starve=(Number(player.starve)||0)+dt;
+      if(player.starve>=4){
+        player.starve=0;
+        if(player.hp>1)takeDamage(1,undefined,'Умер от голода');
+      }
+    }
+    if(eyeInWater&&!waterBreathing){
+      player.air-=dt;
+      onHealthChange();
+      if(player.air<=0){
+        player.drown=(Number(player.drown)||0)+dt;
+        if(player.drown>=1){
+          player.drown=0;
+          takeDamage(2,undefined,'Утонул');
+        }
+      }
+    }else if(player.air<10){
+      player.air=Math.min(10,player.air+dt*5);
+      onHealthChange();
+    }
+    if(inLava&&player.invuln<=0&&!(player.effects&&player.effects.fire>0)){
+      takeDamage(4,undefined,'Сгорел в лаве');
+    }
+    if(cactusContact){
+      takeDamage(1,cactusContact.x,cactusContact.z,'Уколот кактусом');
+    }
+  }
+
+  function resetAfterRespawn(position) {
+    if(!position||!Number.isFinite(position.x)||!Number.isFinite(position.y)||!Number.isFinite(position.z)) {
+      throw new TypeError('Respawn position must contain finite x, y and z');
+    }
+    Object.assign(player,{
+      x:position.x,y:position.y,z:position.z,
+      vx:0,vy:0,vz:0,hp:20,food:20,sat:5,exh:0,air:10,
+      invuln:2,maxY:position.y,dead:false,pitch:0
+    });
+    resetJumpWindow();
+    return player;
+  }
+
   function resetJumpWindow() {
     jumpBuffer=0;
     coyoteTimer=0;
@@ -177,6 +308,7 @@ export function createPlayerSystem(context = {}) {
 
   return {
     collides,moveBody,solidAtPoint,jumpPress,advanceJumpWindow,tryBufferedJump,updateJumpWindow,resetJumpWindow,
+    takeDamage,eatFood,updateSurvival,resetAfterRespawn,
     snapshotJumpWindow:() => ({lastSpace,jumpBuffer,coyote:coyoteTimer})
   };
 }

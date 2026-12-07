@@ -904,7 +904,27 @@ const playerSystem=createPlayerSystem({
   inLavaAt:(x,y,z)=>inLavaAt(x,y,z),
   isSurvival:()=>survival(),
   setFly:value=>setFly(value),
-  getJumpVelocity:()=>8.6*(P.effects&&P.effects.jump>0?(P.effects.jumpPower===2?1.55:1.3):1)
+  getJumpVelocity:()=>8.6*(P.effects&&P.effects.jump>0?(P.effects.jumpPower===2?1.55:1.3):1),
+  getGameState:()=>state,
+  modifyIncomingDamage:(amount,why,fx,fz)=>window.KubomirV9&&window.KubomirV9.modifyIncomingDamage
+    ?window.KubomirV9.modifyIncomingDamage(amount,why,fx,fz):amount,
+  getBlockingShield:()=>{
+    const offShield=offArr[0]&&items[offArr[0].id]&&items[offArr[0].id].shield?offArr[0]:null;
+    const mainShield=held()&&items[held().id]&&items[held().id].shield?held():null;
+    const stack=offShield||mainShield;
+    return stack?{stack,isOffhand:!!offShield}:null;
+  },
+  isBlocking:()=>useHeld,
+  wearShield:(stack,isOffhand)=>wearShieldStack(stack,isOffhand),
+  getArmorDefense:()=>armorDef(),
+  wearArmor:()=>wearArmor(),
+  ignoreArmorReason:why=>!!NOARMOR[why||''],
+  onShieldBlock:()=>sfx('stone',.5,1.6),
+  onHurt:why=>{hurtFlash=1;sfxHurt();deathWhy=why||'';},
+  onHealthChange:()=>{statDirty=true;},
+  onDeath:()=>die(),
+  getHeld:held,itemMeta:itemMetaSafe,isBlockItem,consumeHeld,
+  rottenFleshId:IT.FLESH
 });
 const inventorySystem=createInventorySystem({
   slots:inv,armor,selectedSlot:()=>sel,stackMax,itemMeta:itemMetaSafe,isBlockItem,
@@ -1302,23 +1322,7 @@ addEventListener('gamepaddisconnected',()=>showMsg('Геймпад отключ�
 /* ---------- урон и смерть ---------- */
 let deathWhy='';
 function hurtPlayer(dmg,fx,fz,why){
-  if(typeof fz==='string'){why=fz;fz=undefined;}
-  if(!survival()||P.dead||P.invuln>0||state==='menu')return;
-  if(window.KubomirV9&&window.KubomirV9.modifyIncomingDamage)dmg=window.KubomirV9.modifyIncomingDamage(dmg,why,fx,fz);
-  if(dmg<=0)return;
-  // Щит блокирует 50% урона, пока удерживается ПКМ: поддерживается левая и правая рука.
-  const offShield=offArr[0]&&items[offArr[0].id]&&items[offArr[0].id].shield?offArr[0]:null;
-  const mainShield=held()&&items[held().id]&&items[held().id].shield?held():null;
-  if(dmg>0&&useHeld&&(offShield||mainShield)){
-    dmg=Math.max(1,Math.round(dmg*0.5));wearShieldStack(offShield||mainShield,!!offShield);sfx('stone',.5,1.6);
-  }
-  if(dmg>0&&!NOARMOR[why||'']){const df=armorDef();if(df>0)dmg=Math.max(1,Math.round(dmg*(1-Math.min(.8,df*.04))));wearArmor();}
-  P.hp-=dmg;P.invuln=.5;hurtFlash=1;sfxHurt();deathWhy=why||'';
-  if(fx!==undefined){
-    const dx=P.x-fx,dz=P.z-fz,l=Math.hypot(dx,dz)||1;P.vx+=dx/l*6;P.vz+=dz/l*6;if(P.ground)P.vy=4.2;
-  }
-  statDirty=true;
-  if(P.hp<=0){P.hp=0;die();}
+  return playerSystem.takeDamage(dmg,fx,fz,why);
 }
 function die(){
   stopFishing();P.dead=true;state='dead';breaking=false;useHeld=false;
@@ -1348,19 +1352,13 @@ function respawn(){
   }
   for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){const cx=(Math.floor(sp.x)>>4)+dx,cz=(Math.floor(sp.z)>>4)+dz;if(!world.chunks.has(K(cx,cz)))world.genChunk(cx,cz);}
   // v5: respawn — сброс полёта
-  Object.assign(P,{x:sp.x,y:sp.y,z:sp.z,vx:0,vy:0,vz:0,hp:20,food:20,sat:5,exh:0,air:10,invuln:2,maxY:sp.y,dead:false,pitch:0});
-  playerSystem.resetJumpWindow();
+  playerSystem.resetAfterRespawn(sp);
   setFly(false);
   while(collides(P.x,P.y,P.z,.3,1.8)&&P.y<H-3)P.y++;
   statDirty=true;show('dead',false);show('hud',true);show('touch',IS_TOUCH);state='play';lockPointer();
 }
 function eatFood(){
-  const s=held();if(!s||isBlockItem(s.id))return;
-  const it=itemMetaSafe(s.id);if(!it||!it.food)return;
-  P.food=Math.min(20,P.food+it.food);P.sat=Math.min(P.food,P.sat+(it.sat||0));
-  if(it.heal)P.hp=Math.min(20,P.hp+it.heal);
-  if(s.id===IT.FLESH&&Math.random()<.8)P.sat=0;
-  consumeHeld(1);statDirty=true;
+  return playerSystem.eatFood();
 }
 
 /* ---------- обновление игрока ---------- */
@@ -1437,22 +1435,25 @@ function updatePlayer(dt){
   lastGround=P.ground;
   const spd=Math.hypot(P.vx,P.vz);
   if(P.ground&&spd>.6){const before=Math.sin(P.bob);P.bob+=dt*spd*2.1;if(before>0&&Math.sin(P.bob)<=0){const footDef=defs[blockAt(P.x,P.y-.2,P.z)];sfx(footDef&&footDef.snd||'stone',.35,1.1);}}
-  /* выживание */
+  /* survival timers, hunger, regeneration, drowning and environmental damage */
   if(survival()){
-    P.invuln=Math.max(0,P.invuln-dt);
-    P.exh+=dt*(.04+(sprint&&spd>1?.5:0));
-    if(P.exh>=4){P.exh-=4;if(P.sat>0)P.sat=Math.max(0,P.sat-1);else P.food=Math.max(0,P.food-1);statDirty=true;}
-    if(P.food>=18&&P.hp<20){P.regen+=dt;if(P.regen>=3.5){P.regen=0;P.hp=Math.min(20,P.hp+1);P.exh+=1.5;statDirty=true;}}
-    else P.regen=0;
-    if(P.food<=0){P.starve+=dt;if(P.starve>=4){P.starve=0;if(P.hp>1)hurtPlayer(1,undefined,'Умер от голода');}}
     const eyeW=inWaterAt(P.x,P.y+1.62,P.z);
     const waterBreath=(P.effects&&P.effects.water>0)||armor.some(a=>a&&a.ench&&a.ench.water>0);
-    if(eyeW&&!waterBreath){P.air-=dt;if(P.air<=0){P.drown+=dt;if(P.drown>=1){P.drown=0;hurtPlayer(2,undefined,'Утонул');}}statDirty=true;}
-    else if(P.air<10){P.air=Math.min(10,P.air+dt*5);statDirty=true;}
-    if(lava||inLavaAt(P.x,P.y+1.2,P.z)){if(P.invuln<=0&&!(P.effects&&P.effects.fire>0))hurtPlayer(4,undefined,'Сгорел в лаве');} // bugfix: один кулдаун — invuln
-    for(const o of [[.4,0],[-.4,0],[0,.4],[0,-.4]]){
-      if(blockAt(P.x+o[0],P.y+.3,P.z+o[1])===ID.CACTUS||blockAt(P.x+o[0],P.y+1.2,P.z+o[1])===ID.CACTUS){hurtPlayer(1,P.x+o[0],P.z+o[1],'Уколот кактусом');break;}
+    let cactusContact=null;
+    for(const offset of [[.4,0],[-.4,0],[0,.4],[0,-.4]]){
+      if(blockAt(P.x+offset[0],P.y+.3,P.z+offset[1])===ID.CACTUS||
+         blockAt(P.x+offset[0],P.y+1.2,P.z+offset[1])===ID.CACTUS){
+        cactusContact={x:P.x+offset[0],z:P.z+offset[1]};
+        break;
+      }
     }
+    playerSystem.updateSurvival(dt,{
+      sprint:sprint&&spd>1,
+      inLava:lava||inLavaAt(P.x,P.y+1.2,P.z),
+      eyeInWater:eyeW,
+      waterBreathing:!!waterBreath,
+      cactusContact
+    });
   }
   if(useDown&&state==='play'){const h0=held();if(h0&&placeableBlockId(h0.id)!==null&&target){placeRep-=dt;if(placeRep<=0){placeRep=.25;placeBlock();}}}
   /* еда */

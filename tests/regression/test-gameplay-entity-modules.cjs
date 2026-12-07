@@ -39,6 +39,8 @@ async function main() {
   playerSystem.moveBody(body,.1,.3,1.8);
   assert.strictEqual(body.hitX,true);
   assert.strictEqual(body.vx,0);
+  playerSystem.resetAfterRespawn({x:4,y:72,z:-3});
+  assert.deepStrictEqual([player.x,player.y,player.z,player.hp,player.food,player.air,player.dead],[4,72,-3,20,20,10,false]);
 
   const slots=[null,null,null,null],armor=[null,null,null,null];
   let selected=0;
@@ -56,6 +58,13 @@ async function main() {
   assert.strictEqual(armor[1].id,22);
   assert.strictEqual(inventory.consumeItem(9,2),true);
   assert.strictEqual(inventory.countItem(9),0);
+  const oneItemSlots=[{id:77,n:1}];
+  const atomicInventory=inventoryModule.createInventorySystem({
+    slots:oneItemSlots,armor:[],selectedSlot:()=>0,
+    stackMax:()=>64,itemMeta:()=>null,isBlockItem:()=>false
+  });
+  assert.strictEqual(atomicInventory.consumeItem(77,2),false);
+  assert.strictEqual(atomicInventory.countItem(77),0);
 
   const worldBlocks=new Map();
   const key=(x,y,z)=>[x,y,z].join(',');

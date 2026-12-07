@@ -197,3 +197,119 @@ test('bucket interaction collects a connected pool and returns the bucket after 
   expect(result.registered).toEqual({x:3,y:5,z:2,id:4});
   expect(result.inventoryChanges).toBe(2);
 });
+
+
+test('player system applies incoming damage, shield and armor mitigation, knockback and invulnerability', async ({ page }) => {
+  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  const result=await page.evaluate(async () => {
+    const {createPlayerSystem}=await import(new URL('./src/gameplay/player.js',location.href).href);
+    const player={x:0,y:0,z:0,vx:0,vy:0,vz:0,ground:true,hp:20,invuln:0,food:20,sat:5,exh:0};
+    const events=[];
+    const system=createPlayerSystem({
+      player,isSurvival:()=>true,getGameState:()=> 'play',
+      getBlockingShield:()=>({stack:{id:5},isOffhand:true}),
+      isBlocking:()=>true,
+      wearShield:(stack,offhand)=>events.push(['shield',stack.id,offhand]),
+      getArmorDefense:()=>5,
+      wearArmor:()=>events.push(['armor']),
+      onShieldBlock:()=>events.push(['block-sound']),
+      onHurt:why=>events.push(['hurt',why]),
+      onHealthChange:()=>events.push(['stats']),
+      onDeath:why=>events.push(['death',why])
+    });
+    const applied=system.takeDamage(10,-1,0,'Удар');
+    const blockedByInvulnerability=system.takeDamage(8,0,0,'Повторный удар');
+    const stateAfterHit={hp:player.hp,invuln:player.invuln,vx:player.vx,vy:player.vy};
+    player.invuln=0;
+    system.takeDamage(50,undefined,'Упал в бездну');
+    return {applied,blockedByInvulnerability,stateAfterHit,finalHp:player.hp,deadEvent:events.find(event=>event[0]==='death'),events};
+  });
+  expect(result.applied).toBe(true);
+  expect(result.blockedByInvulnerability).toBe(false);
+  expect(result.stateAfterHit).toEqual({hp:16,invuln:.5,vx:6,vy:4.2});
+  expect(result.finalHp).toBe(0);
+  expect(result.deadEvent).toEqual(['death','Упал в бездну']);
+  expect(result.events).toContainEqual(['shield',5,true]);
+  expect(result.events).toContainEqual(['armor']);
+  expect(result.events).toContainEqual(['block-sound']);
+});
+
+test('player system consumes food, restores hunger/health and ticks regeneration and air', async ({ page }) => {
+  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  const result=await page.evaluate(async () => {
+    const {createPlayerSystem}=await import(new URL('./src/gameplay/player.js',location.href).href);
+    const player={x:0,y:0,z:0,vx:0,vy:0,vz:0,ground:true,hp:10,invuln:.5,food:8,sat:2,exh:0,air:10,drown:0,regen:3.4};
+    let consumed=0,stats=0;
+    const stack={id:22,n:1};
+    const system=createPlayerSystem({
+      player,isSurvival:()=>true,getGameState:()=> 'play',
+      getHeld:()=>stack,itemMeta:id=>id===22?{food:5,sat:3,heal:2}:null,
+      isBlockItem:()=>false,consumeHeld:()=>consumed++,
+      onHealthChange:()=>stats++
+    });
+    const ate=system.eatFood();
+    const afterFood={hp:player.hp,food:player.food,sat:player.sat,consumed};
+    player.food=18;
+    system.updateSurvival(.1,{sprint:false,eyeInWater:false,waterBreathing:false,inLava:false});
+    const afterRegen={hp:player.hp,food:player.food,exh:player.exh,regen:player.regen,invuln:player.invuln};
+    player.air=1;
+    system.updateSurvival(.25,{eyeInWater:true,waterBreathing:false});
+    return {
+      ate,afterFood,afterRegen,
+      air:player.air,stats,
+      drown:player.drown
+    };
+  });
+  expect(result.ate).toBe(true);
+  expect(result.afterFood).toEqual({hp:12,food:13,sat:5,consumed:1});
+  expect(result.afterRegen.hp).toBe(13);
+  expect(result.afterRegen.food).toBe(18);
+  expect(result.afterRegen.regen).toBe(0);
+  expect(result.afterRegen.invuln).toBeCloseTo(.4);
+  expect(result.air).toBeCloseTo(.75);
+  expect(result.drown).toBe(0);
+  expect(result.stats).toBeGreaterThan(1);
+});
+
+
+test('player factory restores the respawn vitals and clears motion without resetting progression', async ({ page }) => {
+  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  const result=await page.evaluate(async () => {
+    const {createPlayerSystem}=await import(new URL('./src/gameplay/player.js',location.href).href);
+    const player={
+      x:90,y:-12,z:50,vx:8,vy:-40,vz:3,ground:false,fly:false,
+      hp:0,food:0,sat:0,exh:9,air:0,invuln:0,maxY:120,dead:true,pitch:1,
+      xp:34,level:7,effects:{speed:12}
+    };
+    const system=createPlayerSystem({player});
+    system.jumpPress(1000);
+    system.advanceJumpWindow(.08,false);
+    system.resetAfterRespawn({x:4.5,y:72,z:-3.5});
+    return {
+      position:[player.x,player.y,player.z],
+      velocity:[player.vx,player.vy,player.vz],
+      vitals:[player.hp,player.food,player.sat,player.exh,player.air,player.invuln,player.maxY,player.dead,player.pitch],
+      progression:[player.xp,player.level,player.effects.speed],
+      jumpWindow:system.snapshotJumpWindow()
+    };
+  });
+  expect(result.position).toEqual([4.5,72,-3.5]);
+  expect(result.velocity).toEqual([0,0,0]);
+  expect(result.vitals).toEqual([20,20,5,0,10,2,72,false,0]);
+  expect(result.progression).toEqual([34,7,12]);
+  expect(result.jumpWindow).toEqual({lastSpace:0,jumpBuffer:0,coyote:0});
+});
+
+test('inventory consumeItem retains the legacy partial-decrement contract when the requested amount is unavailable', async ({ page }) => {
+  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  const result=await page.evaluate(async () => {
+    const {createInventorySystem}=await import(new URL('./src/gameplay/inventory.js',location.href).href);
+    const slots=[{id:77,n:1,d:0},null];
+    const system=createInventorySystem({slots,armor:[],stackMax:()=>64,itemMeta:()=>null,isBlockItem:()=>false});
+    const consumed=system.consumeItem(77,2);
+    return {consumed,count:system.countItem(77),slots:system.snapshot().slots};
+  });
+  expect(result.consumed).toBe(false);
+  expect(result.count).toBe(0);
+  expect(result.slots[0]).toBe(null);
+});

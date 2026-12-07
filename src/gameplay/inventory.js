@@ -84,7 +84,7 @@ export function createInventorySystem(context = {}) {
       remaining -= consumed;
       if (stack.n <= 0) slots[index] = null;
     }
-    if (remaining !== Math.max(0, Math.floor(Number(amount) || 0))) onChange({type:'consume',id,amount,remaining});
+    onChange({type:'consume',id,amount,remaining});
     return remaining === 0;
   }
 
