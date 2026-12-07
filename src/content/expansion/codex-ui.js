@@ -117,9 +117,3 @@ export function addCodexUI(content) {
     global.KubomirV8.openCodex = open;
     global.KubomirV8.closeCodex = close;
   }
-
-  global.KubomirV8 = global.KubomirV8 || {};
-  global.KubomirV8.version = VERSION;
-
-  // v8.2 uses disjoint namespaces: blocks 0–675, legacy/core items 700–733,
-  // expansion items 1000+. Migrate stacks only; never rewrite voxel IDs in chunk mods.
