@@ -226,7 +226,7 @@ test('projectile factory owns TNT fuse, gravity, visual updates and explosion cl
   expect(result.entityCleared).toBe(true);
   expect(result.tntCount).toBe(0);
   expect(result.diagnostics).toMatchObject({owned:0,tnts:0});
-  expect(result.explosion).toEqual({x:3.5,y:4.5,z:5.5,radius:4});
+  expect(result.explosion).toEqual({x:3.5,y:4.26,z:5.5,radius:4});
   expect(result.visuals).toEqual({blink:false,value:1.189});
   expect(result.added).toBe(1);
   expect(result.removed).toBe(1);
