@@ -25,6 +25,15 @@
 
 Все локальные файлы загружаются как native ES modules без сборщика. Порядок импортов проверяется browser smoke-тестом и `tests/tools/audit-project.cjs`. Node-инструменты и regression scripts используют расширение `.cjs` и остаются CommonJS.
 
+## Рендеринг и звук
+
+- `rendering/atlas.js` генерирует тот же 32×32 atlas с сохранением tile indices, прозрачности и average colors.
+- `rendering/icons.js` владеет кэшем иконок блоков/предметов, alias resolution и audit всех зарегистрированных изображений.
+- `rendering/scene.js` создаёт Three.js scene/cameras и chunk mesher. Ключевые настройки контекста и device-aware pixel ratio закреплены в `getRendererSettings`.
+- `rendering/hand.js` владеет первой/второй рукой и mapping held-item transforms.
+- `audio/audio.js` владеет Web Audio buses, SFX, music loop, ambience и weather audio. Инициализация lazy и idempotent.
+- World generation не импортирует rendering; связь идёт через chunk-mesher callbacks.
+
 ## Мир и детерминированная генерация
 
 - `world/noise.js` содержит seeded noise и hash primitives; integer coercions, константы и порядок операций являются частью детерминизма.

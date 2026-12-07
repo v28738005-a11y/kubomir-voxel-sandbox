@@ -49,6 +49,14 @@ kubomir/
 │   │   ├── structures.js           # deterministic village/mine/ruin placement
 │   │   ├── chunks.js               # chunk keys, storage and block mutation
 │   │   └── fluids.js               # source-linked fluid flow and collection
+│   ├── rendering/
+│   │   ├── index.js                # renderer, atlas, icons and viewmodel exports
+│   │   ├── atlas.js                # procedural 32×32 tile atlas
+│   │   ├── icons.js                # block/item icons and icon audits
+│   │   ├── scene.js                # Three.js scene and chunk mesher factories
+│   │   └── hand.js                 # first-person hand and held-item viewmodel
+│   ├── audio/
+│   │   └── audio.js                # music, SFX and ambient/weather audio
 │   ├── core/
 │   │   ├── state.js               # stable app/world/player/UI/entity state slices
 │   │   ├── extension-api.js       # V8/V9 compatibility installation boundary
