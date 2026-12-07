@@ -85,3 +85,51 @@ test('world generation remains byte-for-byte stable across seeds, dimensions and
   expect(generatedCases).toHaveLength(36);
   expect(pageErrors).toEqual([]);
 });
+
+
+test('world feature modules are importable and seeded chunk snapshots are order-independent', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.goto('/?test-api=1', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => typeof window.KubomirTestAPI?.generateChunkSnapshot === 'function');
+
+  const modules = await page.evaluate(async () => {
+    const world = await import(new URL('./src/world/index.js', location.href).href);
+    const noise = world.makeNoise(918273);
+    return {
+      makeNoise: typeof world.makeNoise,
+      hash2: typeof world.hash2,
+      createWorldClass: typeof world.createWorldClass,
+      createWorldChunkMethods: typeof world.createWorldChunkMethods,
+      createWorldStructureMethods: typeof world.createWorldStructureMethods,
+      createFluidSystem: typeof world.createFluidSystem,
+      chunkKey: world.chunkKey(0, 0),
+      noiseSample: noise.n2(12.5, -4.25),
+      hashSample: world.hash2(-41, 29, 20261206)
+    };
+  });
+  expect(modules.makeNoise).toBe('function');
+  expect(modules.hash2).toBe('function');
+  expect(modules.createWorldClass).toBe('function');
+  expect(modules.createWorldChunkMethods).toBe('function');
+  expect(modules.createWorldStructureMethods).toBe('function');
+  expect(modules.createFluidSystem).toBe('function');
+  expect(modules.chunkKey).toBe((4096 * 8192) + 4096);
+  expect(Number.isFinite(modules.noiseSample)).toBe(true);
+  expect(Number.isFinite(modules.hashSample)).toBe(true);
+
+  const inputs = [
+    { seed:20261206, dimension:'overworld', cx:0, cz:0 },
+    { seed:123456789, dimension:'nether', cx:12, cz:-7 },
+    { seed:1, dimension:'aether', cx:-41, cz:29 }
+  ];
+  const generate = input => page.evaluate(
+    value => window.KubomirTestAPI.generateChunkSnapshot(value.seed, value.dimension, value.cx, value.cz),
+    input
+  );
+  const firstPass = [];
+  for (const input of inputs) firstPass.push(await generate(input));
+  const secondPass = [];
+  for (const input of [...inputs].reverse()) secondPass.push(await generate(input));
+  expect(secondPass.reverse()).toEqual(firstPass);
+  expect(await generate(inputs[0])).toEqual(firstPass[0]);
+});

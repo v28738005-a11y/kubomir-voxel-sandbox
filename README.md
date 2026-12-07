@@ -42,6 +42,13 @@ kubomir/
 │   └── reference/                 # референсы и концепт-арт
 ├── src/
 │   ├── main.js                    # native ESM composition root and ordered bootstrap
+│   ├── world/
+│   │   ├── index.js                # world subsystem public exports
+│   │   ├── noise.js                # seeded noise/hash primitives
+│   │   ├── generation.js           # four-dimension terrain and chunk generation
+│   │   ├── structures.js           # deterministic village/mine/ruin placement
+│   │   ├── chunks.js               # chunk keys, storage and block mutation
+│   │   └── fluids.js               # source-linked fluid flow and collection
 │   ├── core/
 │   │   ├── state.js               # stable app/world/player/UI/entity state slices
 │   │   ├── extension-api.js       # V8/V9 compatibility installation boundary
@@ -77,7 +84,8 @@ kubomir/
 - `src/main.js` — composition root: создаёт состояние, импортирует расширения в строгом порядке и явно запускает runtime.
 - `src/core/state.js` — стабильные срезы состояния приложения, мира, игрока, UI и сущностей.
 - `src/core/extension-api.js` — контролируемая совместимая граница для существующих V8/V9 installers.
-- `src/core/game.js` — текущий core runtime: `World`, чанки, физика, рендер, измерения, боссы, жители, кровати и сохранения; будет разделён в следующих этапах.
+- `src/world/` — seeded noise, terrain generation for all four dimensions, deterministic structure placement, chunk storage/mutation and fluid-flow state. The browser runtime composes these factories through `core/game.js`.
+- `src/core/game.js` — runtime coordinator for gameplay, rendering, entities, saves and startup.
 - `src/content/core-registry.js` — стабильные базовые ID блоков, предметов и текстур, извлечённые без перенумерации.
 - `src/content/catalog.js` и `src/content/expansion/` — каталоги, V8-регистрация, миграции ID сохранений и UI атласа.
 - `src/systems/adventure/index.js` — совместимый V9 installer; специализированная логика находится в `equipment.js`, `dungeons.js`, `events.js`, `exploration.js` и `persistence.js`.

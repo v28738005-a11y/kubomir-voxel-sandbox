@@ -34,3 +34,11 @@ Working branch: `refactor/modular-architecture`
 - Updated browser ESM import to resolve relative to the project path so GitHub Pages subpath hosting is supported.
 - The first CI attempt (`47834160472`) exposed a leaked `VERSION` reference in the extracted codex module; this was removed in follow-up commit `09d2f77` by keeping the UI module focused on UI exports.
 - Final verification: GitHub Actions run `47834386254` passed `npm run test:all`: all Node syntax/regression checks passed, the structure audit passed, browser startup and integration passed, 22/22 Playwright tests passed, and the world-generation parity test passed for all 36 seed/dimension/chunk cases.
+
+
+## Stage 4 / Task 6 implementation in progress
+- Added native ESM boundaries for seeded noise/hash, World factory and four-dimension generation, structure planning/placement, chunk key/storage/mutation methods, and production fluid-flow/bucket-collection routines.
+- Core now composes the factories through explicit dependencies. World generation has no Three.js import; mesh callbacks and stateful fluid access are passed through the runtime boundary.
+- The canonical snapshot function moved with the World factory; the test-only `KubomirTestAPI.generateChunkSnapshot()` delegates to it.
+- Added direct ESM import checks, deterministic noise/chunk-key tests, fluid factory coverage, repeatability and reversed request-order checks; the 36-case golden-hash Playwright suite remains intact.
+- Stage 4 is not complete until the full GitHub Actions `npm run test:all` gate passes, including all 36 exact baseline hashes and startup/browser behavior.

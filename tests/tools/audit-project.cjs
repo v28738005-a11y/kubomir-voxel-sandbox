@@ -102,6 +102,18 @@ for (const markdownFile of markdownFiles) {
   }
 }
 
+const worldModulePaths = [
+  'src/world/index.js',
+  'src/world/noise.js',
+  'src/world/generation.js',
+  'src/world/structures.js',
+  'src/world/chunks.js',
+  'src/world/fluids.js'
+];
+const worldModuleSource = worldModulePaths
+  .map((relativePath) => fs.readFileSync(path.join(root, relativePath), 'utf8'))
+  .join('\n');
+const worldModulesRendererIndependent = !/\bTHREE\b|three\.js/i.test(worldModuleSource);
 const legacyFoldersRemoved = !fs.existsSync(path.join(root, 'js')) && !fs.existsSync(path.join(root, 'css'));
 const legacyMonolithsRemoved =
   !fs.existsSync(path.join(root, 'src/content/registries-expansion.js')) &&
@@ -126,6 +138,7 @@ const report = {
   threeRemainsClassic,
   legacyFoldersRemoved,
   legacyMonolithsRemoved,
+  worldModulesRendererIndependent,
   markdownFilesChecked: markdownFiles.length,
   brokenMarkdownLinks
 };
@@ -138,6 +151,7 @@ assert.equal(threeRemainsClassic, true, 'Three.js 0.160.0 must remain a classic 
 assert.equal(versionConsistent, true, 'HTML, content registry and adventure modules must report the same release version');
 assert.equal(legacyFoldersRemoved, true, 'Old flat js/ and css/ folders must not remain');
 assert.equal(legacyMonolithsRemoved, true, 'V8 content and V9 Adventure monoliths must be replaced by feature modules');
+assert.equal(worldModulesRendererIndependent, true, 'World modules must not import or reference Three.js');
 assert.deepEqual(brokenMarkdownLinks, [], 'All local Markdown links must resolve');
 
 const reportDir = path.join(root, 'docs/reports');
@@ -152,5 +166,6 @@ console.log('Project structure audit passed:', {
   markdownFiles: markdownFiles.length,
   markdownLinks: brokenMarkdownLinks.length,
   legacyFoldersRemoved,
-  legacyMonolithsRemoved
+  legacyMonolithsRemoved,
+  worldModulesRendererIndependent
 });

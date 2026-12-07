@@ -2,7 +2,8 @@
 
 ## Назначение каталогов
 
-- `src/core/` — состояние, совместимый API ядра и игровой координатор; этапы дальнейшего разделения вынесут сюда/в соседние feature-модули мир, сохранения и runtime.
+- `src/world/` — seed-шум, генерация четырёх измерений, детерминированные структуры, chunk storage и жидкости; без зависимости от Three.js.
+- `src/core/` — состояние, совместимый API ядра и игровой координатор.
 - `src/main.js` — native ESM composition root и упорядоченный bootstrap.
 - `src/content/core-registry.js` — базовые ID блоков, предметов и текстур. Числовые значения сохраняются как долговременный формат данных.
 - `src/content/catalog.js` — неизменяемые каталоги контента; `src/content/expansion/` — установка V8, миграции инвентарных ID и UI атласа.
@@ -23,6 +24,15 @@
 4. Только затем импортируется `core/game.js`; его адаптеры устанавливают V8/V9, а экспорт `startGame()` запускает загрузку сохранения и игровой цикл.
 
 Все локальные файлы загружаются как native ES modules без сборщика. Порядок импортов проверяется browser smoke-тестом и `tests/tools/audit-project.cjs`. Node-инструменты и regression scripts используют расширение `.cjs` и остаются CommonJS.
+
+## Мир и детерминированная генерация
+
+- `world/noise.js` содержит seeded noise и hash primitives; integer coercions, константы и порядок операций являются частью детерминизма.
+- `world/generation.js` создаёт `World` factory и владеет terrain/biome generation и dimension chunk generation.
+- `world/structures.js` владеет детерминированными планами деревень, шахт, руин и размещением структур в чанках.
+- `world/chunks.js` владеет chunk keys, хранением, чтением/записью блоков, соседними dirty marks и raycast.
+- `world/fluids.js` владеет flow state, source-linked collection и бюджетом симуляции.
+- Все 36 золотых chunk hashes должны совпадать до и после любых изменений этих модулей.
 
 ## Границы ответственности
 
