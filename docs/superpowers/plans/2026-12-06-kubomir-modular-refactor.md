@@ -321,7 +321,7 @@ git commit -m "refactor: split content and Adventure modules"
 ### Task 6: Stage 4 — Extract deterministic world generation, structures, chunks and fluids
 
 **Files:**
-- Create: `src/world/noise.js`
+- Create: `src/world/index.js`, `src/world/noise.js`
 - Create: `src/world/generation.js`
 - Create: `src/world/structures.js`
 - Create: `src/world/chunks.js`
@@ -332,10 +332,10 @@ git commit -m "refactor: split content and Adventure modules"
 - `createWorld(seed, dimension, dependencies)` or exported `World` constructor owns deterministic column/chunk generation.
 - `makeNoise(seed)` and `hash2(x, z, seed)` move to `world/noise.js` with identical output.
 - `World.genChunk(cx, cz)` retains its existing public behavior and generated chunk shape.
-- Chunk streaming receives renderer mesh callbacks through injected dependencies; world generation must not import Three.js.
+- Chunk data, `genChunk` stepping, key math and block mutation live behind the `world/chunks.js` interface; generation modules remain renderer-independent. The frame-budget mesh queue stays in the runtime coordinator until Stage 5 extracts renderer ownership, where mesh/disposal callbacks will be injected.
 - `generateChunkSnapshot(seed, dimension, cx, cz)` returns the canonical snapshot used by `sha256-json-v1`.
 
-- [ ] **Step 1: Write failing module-level world tests.** Import the new world API and compare the canonical snapshots for all 36 baseline cases. Add repeatability tests for generating the same chunk twice and in reversed chunk order.
+- [x] **Step 1: Write failing module-level world tests.** Import the new world API and compare the canonical snapshots for all 36 baseline cases. Add repeatability tests for generating the same chunk twice and in reversed chunk order.
 - [ ] **Step 2: Run the focused world tests and verify they fail because the world modules do not exist.**
 
 Run: `npx playwright test tests/browser/world-hashes.spec.cjs`  
