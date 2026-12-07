@@ -6,6 +6,12 @@ import { hash2 } from '../world/noise.js';
 import { chunkKey as K } from '../world/chunks.js';
 import { createWorldClass } from '../world/generation.js';
 import { createFluidSystem } from '../world/fluids.js';
+import {
+  createAtlas, createIconSystem, FACES, AOV, QA, QB, tileUV,
+  newBuffer, makeGeo as createGeometry, getRendererSettings,
+  createRenderer, createChunkMesher, createHandSystem
+} from '../rendering/index.js';
+import { createAudioSystem } from '../audio/audio.js';
 
 'use strict';
 if(typeof THREE==='undefined'){
@@ -15,15 +21,15 @@ const coreState = getCoreState(window);
 const extensionApi = getExtensionApi(window);
 coreState.app.phase = 'core-initializing';
 /* ================= ДАННЫЕ: блоки, предметы, рецепты ================= */
-const CS=16,H=192,SEA=48,CH=CS*CS*H;
+const CS=16,H=192,SEA=48,CH=CS*CS*H,TS=32;
 // Keep the chunk cache within a predictable memory envelope. A chunk's block
 // array alone is 96 KiB; the previous 32-chunk setting could retain >300 MiB
 // before meshes, entity data and GPU buffers. deviceMemory is intentionally
 // treated as a coarse hint, with a conservative fallback.
 const DEVICE_MEMORY_GB=Number.isFinite(navigator.deviceMemory)?navigator.deviceMemory:4;
-const MAX_RENDER_DISTANCE=DEVICE_MEMORY_GB<=2?4:DEVICE_MEMORY_GB<=4?6:8;
-// Conservative default framebuffer budget: voxel scenes can retain many chunk meshes.
-const MAX_DEVICE_PIXEL_RATIO=DEVICE_MEMORY_GB<=2?1:DEVICE_MEMORY_GB<=4?1.1:1.25;
+const INITIAL_RENDERER_SETTINGS=getRendererSettings({deviceMemory:DEVICE_MEMORY_GB,devicePixelRatio:window.devicePixelRatio});
+const MAX_RENDER_DISTANCE=INITIAL_RENDERER_SETTINGS.maxRenderDistance;
+const MAX_DEVICE_PIXEL_RATIO=INITIAL_RENDERER_SETTINGS.maxDevicePixelRatio;
 const clampRenderDistance=value=>Math.max(3,Math.min(MAX_RENDER_DISTANCE,Math.floor(Number(value)||6)));
 const { ID, IT, T, NB } = createCoreRegistry();
 
@@ -567,1086 +573,24 @@ if (typeof window !== 'undefined' &&
 }
 
 /* ---------- меш чанка ---------- */
-const FACES=[
-  [[1,0,0],[0,1,0],[0,0,1],.58],[[-1,0,0],[0,0,1],[0,1,0],.58],
-  [[0,1,0],[0,0,1],[1,0,0],1],[[0,-1,0],[1,0,0],[0,0,1],.42],
-  [[0,0,1],[1,0,0],[0,1,0],.76],[[0,0,-1],[0,1,0],[1,0,0],.76]
-];
-// v6: более выразительное AO
-const AOV=[.34,.55,.78,1];
-const QA=[0,1,1,0],QB=[0,0,1,1];
-function tileUV(t){const u0=(t%32)/32,v0=1-(((t/32)|0)+1)/32,e=.0002;return [u0+e,v0+e,u0+1/32-e,v0+1/32-e];}
-function newBuf(){return {P:[],U:[],A:[],I:[]};}
-
-function buildMesh(w,c){
-  const nbs=[];
-  for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++)nbs.push(w.chunks.get(K(c.cx+dx,c.cz+dz)));
-  const x0=c.cx*CS,z0=c.cz*CS;
-  // v6: лимит источников света
-  const lightList=[];
-  const cxm=x0+8,czm=z0+8;
-  for(const ch of nbs)if(ch)for(const l of ch.lights){
-    if(l[0]>=x0-l[3]&&l[0]<x0+CS+l[3]&&l[2]>=z0-l[3]&&l[2]<z0+CS+l[3])lightList.push(l);
-  }
-  if(lightList.length>128){
-    lightList.sort((a,b)=>(a[0]-cxm)*(a[0]-cxm)+(a[2]-czm)*(a[2]-czm)-(b[0]-cxm)*(b[0]-cxm)-(b[2]-czm)*(b[2]-czm));
-    lightList.length=128;
-  }
-  const qLvl=typeof quality==='number'?quality:2;
-  const rtOn=qLvl>=2;
-  const rtSteps=qLvl>=3?16:10;
-  const blk=(x,y,z)=>{
-    if(y<0)return 3;if(y>=H)return 0;
-    const lx=x-x0,lz=z-z0,ch=nbs[(lx<0?0:lx>=CS?2:1)+(lz<0?0:lz>=CS?2:1)*3];
-    if(!ch)return 3;return ch.d[(x&15)+(z&15)*16+y*256];
-  };
-  const skyFast=(x,y,z)=>{
-    const lx=x-x0,lz=z-z0,ch=nbs[(lx<0?0:lx>=CS?2:1)+(lz<0?0:lz>=CS?2:1)*3];
-    const t=ch?ch.top[(x&15)+(z&15)*16]:w.column(x,z).h;
-    const dd=t-y;return dd<0?1:Math.max(0,.45-dd*.08);
-  };
-  // v6: воксельная трассировка луча вверх — мягкие тени
-  const skyRay=(x,y,z)=>{
-    if(!rtOn)return skyFast(x,y,z);
-    let ix=Math.floor(x),iy=Math.floor(y)+1,iz=Math.floor(z);
-    let open=0,hits=0;
-    for(let s=0;s<rtSteps;s++){
-      iy++;
-      if(iy>=H){open+=rtSteps-s;break;}
-      const b=blk(ix,iy,iz);
-      if(OPAQUE[b]){hits++;break;}
-      if(s===4){ix+=((x*3+z)&1)?1:0;iz+=((x+z*5)&1)?0:1;}
-      if(s===8){ix=Math.floor(x);iz=Math.floor(z);}
-      open++;
-    }
-    const vis=open/rtSteps;
-    return hits?Math.max(0.05,vis*vis):Math.max(0.55,0.55+vis*0.45);
-  };
-  const blight=(px,py,pz)=>{
-    let L=0;
-    for(let i=0;i<lightList.length;i++){
-      const l=lightList[i],dx=px-l[0]-.5,dy=py-l[1]-.5,dz=pz-l[2]-.5;
-      const dist=Math.sqrt(dx*dx+dy*dy+dz*dz),r=l[3];
-      if(dist>=r)continue;
-      const t=1-dist/r,v=t*t*(3-2*t);
-      if(v>L)L=v;
-    }
-    return L;
-  };
-  const hasL=lightList.length>0;
-  const S=newBuf(),Wt=newBuf();
-  const ao4=new Array(4),sk4=new Array(4);
-  function quad(buf,bx,by,bz,fi,tile,hgt,emit){
-    const F=FACES[fi],n=F[0],u=F[1],v=F[2],shade=F[3];
-    const fx=bx+n[0],fy=by+n[1],fz=bz+n[2];
-    const base=buf.P.length/3,uv=tileUV(tile);
-    const uIsY=u[1]===1;
-    const fastAO=qLvl===1;
-    let faceSky=0;
-    if(fastAO)faceSky=skyFast(fx,fy,fz);
-    for(let k=0;k<4;k++){
-      const a=QA[k],b=QB[k],su=a*2-1,sv=b*2-1;
-      const s1x=fx+su*u[0],s1y=fy+su*u[1],s1z=fz+su*u[2];
-      const s2x=fx+sv*v[0],s2y=fy+sv*v[1],s2z=fz+sv*v[2];
-      const cx=s1x+sv*v[0],cy=s1y+sv*v[1],cz=s1z+sv*v[2];
-      const o1=OPAQUE[blk(s1x,s1y,s1z)]|0,o2=OPAQUE[blk(s2x,s2y,s2z)]|0,oc=OPAQUE[blk(cx,cy,cz)]|0;
-      const ao=(o1&&o2)?0:3-(o1+o2+oc);
-      ao4[k]=ao;
-      if(fastAO)sk4[k]=faceSky;
-      else{
-        let sum=skyRay(fx,fy,fz),cnt=1;
-        if(!o1){sum+=skyRay(s1x,s1y,s1z);cnt++;}
-        if(!o2){sum+=skyRay(s2x,s2y,s2z);cnt++;}
-        if(!oc&&!(o1&&o2)){sum+=skyRay(cx,cy,cz);cnt++;}
-        sk4[k]=sum/cnt;
-      }
-      let ox=(n[0]>0?1:0)+a*u[0]+b*v[0],oy=(n[1]>0?1:0)+a*u[1]+b*v[1],oz=(n[2]>0?1:0)+a*u[2]+b*v[2];
-      if(hgt<1&&oy===1)oy=hgt;
-      const wx=bx+ox,wy=by+oy,wz=bz+oz;
-      buf.P.push(wx-x0,wy,wz-z0);
-      const tu=uIsY?b:a,tv=uIsY?a:b;
-      buf.U.push(uv[0]+tu*(uv[2]-uv[0]),uv[1]+tv*(uv[3]-uv[1]));
-      buf.A.push(emit?Math.max(.85,shade*AOV[ao]):shade*AOV[ao],sk4[k],emit?1:(hasL?blight(wx,wy,wz):0));
-    }
-    if(ao4[0]+ao4[2]<ao4[1]+ao4[3])buf.I.push(base+1,base+2,base+3,base+1,base+3,base);
-    else buf.I.push(base,base+1,base+2,base,base+2,base+3);
-  }
-  function cross(buf,bx,by,bz,tile,emit){
-    const uv=tileUV(tile),s=skyFast(bx,by,bz),bl=emit?1:(hasL?blight(bx+.5,by+.5,bz+.5):0);
-    const q=[[.15,.15,.85,.85],[.85,.15,.15,.85]];
-    for(let i=0;i<2;i++){
-      const base=buf.P.length/3,cc=q[i];
-      buf.P.push(bx+cc[0]-x0,by,bz+cc[1]-z0,bx+cc[2]-x0,by,bz+cc[3]-z0,bx+cc[2]-x0,by+1,bz+cc[3]-z0,bx+cc[0]-x0,by+1,bz+cc[1]-z0);
-      buf.U.push(uv[0],uv[1],uv[2],uv[1],uv[2],uv[3],uv[0],uv[3]);
-      for(let k=0;k<4;k++)buf.A.push(emit?1:.95,s,bl);
-      buf.I.push(base,base+1,base+2,base,base+2,base+3);
-    }
-  }
-  function box(buf,bx,by,bz,q,tile){
-    const uv=tileUV(tile);
-    for(let fi=0;fi<6;fi++){
-      const F=FACES[fi],n=F[0],ax=n[0]?0:n[1]?1:2,j=(ax+1)%3,k=(ax+2)%3,pl=n[ax]>0?q[ax+3]:q[ax];
-      if((n[ax]>0&&q[ax+3]>=1||n[ax]<0&&q[ax]<=0)&&OPAQUE[blk(bx+n[0],by+n[1],bz+n[2])])continue;
-      const sk=skyFast(bx+n[0],by+n[1],bz+n[2]),bl=hasL?blight(bx+.5+n[0]*.5,by+.5+n[1]*.5,bz+.5+n[2]*.5):0,base=buf.P.length/3;
-      for(let m=0;m<4;m++){
-        const a=(m===1||m===2)?1:0,b2=m>=2?1:0,p=[0,0,0];
-        p[ax]=pl;p[j]=a?q[j+3]:q[j];p[k]=b2?q[k+3]:q[k];
-        buf.P.push(bx+p[0]-x0,by+p[1],bz+p[2]-z0);
-        const hu=ax===0?p[2]:p[0],hv=ax===1?p[2]:p[1];
-        buf.U.push(uv[0]+hu*(uv[2]-uv[0]),uv[1]+hv*(uv[3]-uv[1]));
-        buf.A.push(F[3],sk,bl);
-      }
-      buf.I.push(base,base+1,base+2,base,base+2,base+3);
-    }
-  }
-  const d=c.d;
-  for(let y=0;y<H;y++)for(let lz=0;lz<CS;lz++)for(let lx=0;lx<CS;lx++){
-    const b=d[lx+lz*16+y*256];if(!b)continue;
-    const x=x0+lx,z=z0+lz,df=defs[b];
-    if(df.part){const tl=(b>=ID.BED_FOOT_0&&b<=ID.BED_HEAD_3)?T.BED_T:b>=87?T.DOOR_T:b>=79?T.DOOR_B:df.top,bxs=partBoxes(b,x,y,z,blk,true);for(let i=0;i<bxs.length;i++)box(S,x,y,z,bxs[i],tl);continue;}
-    if(df.cross){cross(S,x,y,z,df.top,df.emit);continue;}
-    if(b===ID.WATER){
-      const hgt=blk(x,y+1,z)===ID.WATER?1:.9;
-      for(let fi=0;fi<6;fi++){
-        const n=FACES[fi][0],nb=blk(x+n[0],y+n[1],z+n[2]);
-        if(nb===ID.WATER||OPAQUE[nb])continue;
-        quad(Wt,x,y,z,fi,df.top,hgt,false);
-      }
-      continue;
-    }
-    for(let fi=0;fi<6;fi++){
-      const n=FACES[fi][0],nb=blk(x+n[0],y+n[1],z+n[2]);
-      if(OPAQUE[nb]||nb===b)continue;
-      quad(S,x,y,z,fi,n[1]>0?df.top:n[1]<0?df.bot:df.side,1,df.emit&&b===ID.LAVA);
-    }
-  }
-  return {solid:S,water:Wt};
-}
-
+/* Chunk meshing and geometry primitives are provided by rendering/scene.js. */
 /* ================= ТЕКСТУРЫ (процедурные) ================= */
-function makeAtlas16(){
-  const cv=document.createElement('canvas');cv.width=cv.height=256;
-  const g=cv.getContext('2d'),img=g.createImageData(256,256),px=img.data;
-  let rs=90210;const rnd=()=>{rs=(Math.imul(rs,1664525)+1013904223)>>>0;return rs/4294967296;};
-  const cl=v=>v<0?0:v>255?255:v;
-  const jit=(c,j)=>{const k=(rnd()-.5)*2*j;return [cl(c[0]+k),cl(c[1]+k),cl(c[2]+k),255];};
-  function tile(t,fn){
-    for(let y=0;y<16;y++)for(let x=0;x<16;x++){
-      const c=fn(x,y),X=(t%16)*16+x,Y=((t/16)|0)*16+y,i=(Y*256+X)*4;
-      px[i]=c[0];px[i+1]=c[1];px[i+2]=c[2];px[i+3]=c[3];
-    }
-  }
-  const dirt=()=>{const c=jit([134,96,67],13);if(rnd()<.08){c[0]-=28;c[1]-=24;c[2]-=18;}return c;};
-  const stone=(nm)=>(x,y)=>{const k=nm[(x>>1)+(y>>1)*8];return jit([124+k,124+k,126+k],5);};
-  const nmap=()=>{const a=[];for(let i=0;i<64;i++)a.push((rnd()-.5)*22);return a;};
-  const blobs=(col)=>{
-    const bl=[];for(let i=0;i<5;i++)bl.push([2+rnd()*12,2+rnd()*12,1.2+rnd()*1.5]);
-    const nm=nmap(),st=stone(nm);
-    return (x,y)=>{for(const b of bl){const dx=x-b[0],dy=y-b[1];if(dx*dx+dy*dy<b[2]*b[2])return jit(col,12);}return st(x,y);};
-  };
-  tile(T.GRASS_T,()=>rnd()<.07?jit([72,132,44],8):jit([100,166,60],14));
-  const gd=[];for(let i=0;i<16;i++)gd.push(2+Math.floor(rnd()*3));
-  tile(T.GRASS_S,(x,y)=>y<gd[x]?jit([100,166,60],14):dirt());
-  tile(T.DIRT,dirt);
-  tile(T.STONE,stone(nmap()));
-  tile(T.COBBLE,(x,y)=>{
-    const row=(y/5)|0,off=(row%2)*3,xx=x+off;
-    if(y%5===0||xx%6===0)return [74,74,76,255];
-    const h=hash2((xx/6)|0,row,7)*34;return jit([100+h,100+h,102+h],7);
-  });
-  const barkx=[];for(let i=0;i<16;i++)barkx.push((rnd()-.5)*30);
-  tile(T.LOG_S,(x,y)=>{const k=barkx[x]+(x%4===0?-14:0);return jit([104+k,78+k*.8,46+k*.5],7);});
-  tile(T.LOG_T,(x,y)=>{
-    const d=Math.max(Math.abs(x-7.5),Math.abs(y-7.5));
-    if(d>=7)return jit([100,74,44],6);
-    return Math.floor(d)%2?jit([176,142,90],6):jit([146,112,68],6);
-  });
-  tile(T.LEAVES,()=>{if(rnd()<.17)return [0,0,0,0];const c=jit([56,128,38],24);return c;});
-  tile(T.PLANKS,(x,y)=>{
-    const row=(y/4)|0;
-    if(y%4===3)return [118,88,50,255];
-    if(x===((row%2)?3:11))return [128,96,56,255];
-    return jit([170+(row%3)*4,134+(row%3)*3,82],6);
-  });
-  tile(T.SAND,()=>jit([220,208,150],9));
-  tile(T.WATER,(x,y)=>{const w=Math.sin((x+y*1.3)*.9)*10;return [cl(40+w),cl(96+w),cl(205+w*.6),255];});
-  tile(T.GLASS,(x,y)=>{
-    if(x===0||y===0||x===15||y===15)return [186,224,236,255];
-    if((x===y&&x>=3&&x<=6)||(x===y+1&&x>=3&&x<=5)||(x===y&&x>=10&&x<=11))return [232,246,250,255];
-    return [0,0,0,0];
-  });
-  tile(T.BRICK,(x,y)=>{
-    const row=(y/4)|0,off=(row%2)*4;
-    if(y%4===3||(x+off)%8===7)return [172,166,160,255];
-    return jit([152,70,54],13);
-  });
-  tile(T.COAL,blobs([32,32,36]));
-  tile(T.IRON,blobs([216,170,134]));
-  tile(T.BEDROCK,()=>{const k=(rnd()-.5)*60;return [cl(64+k),cl(64+k),cl(68+k),255];});
-  tile(T.SNOW,()=>jit([244,248,252],6));
-  const sd=[];for(let i=0;i<16;i++)sd.push(3+Math.floor(rnd()*3));
-  tile(T.SNOW_S,(x,y)=>y<sd[x]?jit([244,248,252],6):dirt());
-  tile(T.GLOW,(x,y)=>{
-    const cell=((x>>2)+(y>>2))%2,edge=(x%4===0||y%4===0);
-    return jit(edge?[190,128,40]:cell?[255,226,120]:[250,200,86],10);
-  });
-  tile(T.GRAVEL,(x,y)=>{
-    const h=hash2(x>>1,y>>1,3)*70;return jit([88+h,88+h,94+h],8);
-  });
-  tile(T.WOOLW,(x,y)=>jit([234+(y%4===0?-8:0),234+(y%4===0?-8:0),236],5));
-  tile(T.WOOLR,(x,y)=>jit([184+(y%4===0?-14:0),38,40],8));
-  tile(T.WOOLB,(x,y)=>jit([48,68+(y%4===0?-10:0),184],8));
-  const plant=(headCol,withHead)=>{
-    const cvs=new Uint8ClampedArray(16*16*4);
-    const set=(x,y,c)=>{if(x<0||x>15||y<0||y>15)return;const i=(y*16+x)*4;cvs[i]=c[0];cvs[i+1]=c[1];cvs[i+2]=c[2];cvs[i+3]=255;};
-    if(!withHead){
-      for(let x=0;x<16;x++)if(rnd()<.6){const len=4+Math.floor(rnd()*10);for(let k=0;k<len;k++)set(x,15-k,jit([70+k*3,150+k*2,50],10));}
-    }else{
-      for(let k=0;k<9;k++)set(7,15-k,jit([60,140,44],8));
-      for(let k=0;k<3;k++){set(5-k,12-k,jit([70,150,50],8));set(9+k,11-k,jit([70,150,50],8));}
-      for(let y=3;y<=7;y++)for(let x=5;x<=9;x++){if((x===5||x===9)&&(y===3||y===7))continue;set(x,y,jit(headCol,12));}
-      set(7,5,[250,230,90]);
-    }
-    return cvs;
-  };
-  const putRaw=(t,raw)=>tile(t,(x,y)=>{const i=(y*16+x)*4;return [raw[i],raw[i+1],raw[i+2],raw[i+3]];});
-  putRaw(T.TALL,plant(null,false));putRaw(T.FLOWR,plant([214,40,44],true));putRaw(T.FLOWY,plant([250,210,50],true));
-  /* ---- новые тайлы (вставляются внутрь makeAtlas) ---- */
-  tile(T.CACTUS_S,(x,y)=>{
-    if(x===0||x===15)return jit([34,84,30],6);
-    if(x===7&&y%4===1)return [232,226,170,255];
-    if((x===3||x===11)&&y%5===2)return [232,226,170,255];
-    return jit([60,126,42],10);
-  });
-  tile(T.CACTUS_T,(x,y)=>{const d=Math.max(Math.abs(x-7.5),Math.abs(y-7.5));return d>=6.5?jit([34,84,30],5):d>=4.5?jit([70,140,50],8):jit([52,112,38],8);});
-  tile(T.SANDSTONE,(x,y)=>{const band=(y%8===0)?-18:0;return jit([214+band,198+band,140+band],6);});
-  tile(T.SANDSTONE_T,()=>jit([222,208,150],7));
-  const sbark=[];for(let i=0;i<16;i++)sbark.push((rnd()-.5)*26);
-  tile(T.SLOG_S,(x,y)=>{const k=sbark[x]+(x%5===0?-12:0);return jit([70+k,52+k*.8,34+k*.5],6);});
-  tile(T.SLOG_T,(x,y)=>{const d=Math.max(Math.abs(x-7.5),Math.abs(y-7.5));if(d>=7)return jit([66,48,30],5);return Math.floor(d)%2?jit([156,120,74],6):jit([124,92,56],6);});
-  tile(T.SLEAVES,()=>{if(rnd()<.17)return [0,0,0,0];return jit([34,86,56],20);});
-  tile(T.BLOG_S,(x,y)=>{
-    const dash=(hash2(x>>1,y,91)<.16)||(hash2(x,y>>1,17)<.06);
-    return dash?jit([46,44,40],8):jit([226,222,208],7);
-  });
-  tile(T.BLOG_T,(x,y)=>{const d=Math.max(Math.abs(x-7.5),Math.abs(y-7.5));if(d>=7)return jit([210,206,192],5);return Math.floor(d)%2?jit([196,174,120],6):jit([170,148,98],6);});
-  tile(T.BLEAVES,()=>{if(rnd()<.17)return [0,0,0,0];return jit([118,168,70],22);});
-  tile(T.ICE,(x,y)=>{const l=((x*2+y)%11===0)||((x-y*3+32)%13===0);return l?[220,240,252,255]:jit([150,200,238],8);});
-  tile(T.GOLD,blobs([244,206,56]));
-  tile(T.DIAMOND,blobs([96,232,232]));
-  tile(T.LAVA,(x,y)=>{
-    const h=hash2(x>>1,y>>1,5);
-    if(h>.74)return jit([252,214,70],10);
-    if(h>.4)return jit([240,130,24],14);
-    return jit([206,70,14],14);
-  });
-  tile(T.CRAFT_T,(x,y)=>{
-    if(x===0||y===0||x===15||y===15)return [88,64,36,255];
-    if(x===7||x===8||y===7||y===8)return [112,84,48,255];
-    return jit([176,140,86],6);
-  });
-  tile(T.CRAFT_S,(x,y)=>{
-    if(y<2||x===0||x===15)return jit([88,64,36],5);
-    if(y>10)return jit([140,106,62],6);
-    if(x>=3&&x<=5&&y>=3&&y<=9)return jit([148,148,152],8);
-    if(x>=9&&x<=12&&y>=4&&y<=8)return jit([120,90,50],6);
-    return jit([176,140,86],6);
-  });
-  const furnBase=(x,y)=>jit([118+((x+y)%3)*3,118+((x+y)%3)*3,122],6);
-  tile(T.FURN_T,(x,y)=>{if(x<2||y<2||x>13||y>13)return jit([84,84,88],5);return furnBase(x,y);});
-  tile(T.FURN_F,(x,y)=>{
-    if(x>=3&&x<=12&&y>=7&&y<=12)return (y===12||x===3||x===12)?[56,56,60,255]:[22,22,26,255];
-    if(x>=4&&x<=11&&y>=2&&y<=4)return [30,30,34,255];
-    return furnBase(x,y);
-  });
-  tile(T.FURN_FL,(x,y)=>{
-    if(x>=3&&x<=12&&y>=7&&y<=12){
-      if(y===12||x===3||x===12)return [56,56,60,255];
-      const h=hash2(x,y,33);return h>.55?[255,222,90,255]:[250,128,26,255];
-    }
-    if(x>=4&&x<=11&&y>=2&&y<=4)return [30,30,34,255];
-    return furnBase(x,y);
-  });
-  tile(T.TORCH,(x,y)=>{
-    if((x===7||x===8)&&y>=6)return jit([128,90,44],8);
-    if(y>=1&&y<=5){
-      const width=y===1?1:y===2?2:y===3?3:2,dx=Math.abs(x-7.5);
-      if(dx<=width)return y<=3?(dx<=1?[255,232,112,255]:[255,164,48,255]):[246,112,28,255];
-    }
-    return [0,0,0,0];
-  });
-  /* ---- блоки: слитки, сундук, динамит, кровать, грядка, пшеница ---- */
-  const edge8=(x,y)=>(x%8===0||y%8===0);
-  tile(T.IRONB,(x,y)=>edge8(x,y)?[150,150,158,255]:jit([220,220,226],6));
-  tile(T.GOLDB,(x,y)=>edge8(x,y)?[202,152,30,255]:jit([250,214,64],7));
-  tile(T.DIAMONDB,(x,y)=>edge8(x,y)?[40,150,162,255]:jit([100,236,230],7));
-  tile(T.COALB,(x,y)=>hash2(x,y,9)>.72?jit([72,72,80],6):jit([28,28,32],8));
-  tile(T.STONEBR,(x,y)=>{const row=(y/8)|0,xx=(x+(row%2)*4)%8;if(y%8===0||xx===0)return [78,78,82,255];return jit([130,130,134],6);});
-  tile(T.CHEST_T,(x,y)=>(x===0||y===0||x===15||y===15)?[76,52,26,255]:jit([160,118,64],6));
-  tile(T.CHEST_S,(x,y)=>{
-    if(x===0||x===15||y===0||y===15)return [76,52,26,255];
-    if(y===5)return [60,40,20,255];
-    if((x===7||x===8)&&y>=4&&y<=8)return [232,200,70,255];
-    return jit([160,118,64],6);
-  });
-  tile(T.TNT_S,(x,y)=>{
-    if(y>=5&&y<=10){
-      if(y===5||y===10)return [206,206,202,255];
-      const letter=((x>=2&&x<=4)||(x>=7&&x<=8)||(x>=11&&x<=13));
-      return letter?[40,40,44,255]:[236,236,230,255];
-    }
-    return jit([200,48,40],10);
-  });
-  tile(T.TNT_T,(x,y)=>{const d=Math.max(Math.abs(x-7.5),Math.abs(y-7.5));return d<2?[40,40,44,255]:jit([196,52,44],8);});
-  tile(T.BED_T,(x,y)=>{if(x===0||x===15||y===15)return [120,24,30,255];return y<5?jit([238,238,234],4):jit([190,40,48],8);});
-  tile(T.BED_S,(x,y)=>y<8?jit([190,40,48],8):(y===8?[120,24,30,255]:jit([170,134,82],6)));
-  tile(T.FARM_T,(x,y)=>y%4===0?jit([60,38,22],5):jit([100,64,38],8));
-  tile(T.DOOR_B,(x,y)=>(x<1||x>14||y<1||y>14)?jit([84,56,26],4):(x>=11&&x<=12&&y>=6&&y<=8)?jit([236,206,90],4):(y>=3&&y<=6&&x>=3&&x<=12)||(y>=9&&y<=13&&x>=3&&x<=12)?jit([138,96,48],7):jit([170,122,64],8));
-  tile(T.DOOR_T,(x,y)=>(x<1||x>14||y<1||y>14)?jit([84,56,26],4):(x>=4&&x<=11&&y>=6&&y<=12)?[150,200,226,255]:jit([170,122,64],8));
-  [0,1,2,3].forEach(st=>tile(T.WHEAT0+st,(x,y)=>{
-    const col=[[88,168,56],[104,178,58],[150,178,60],[224,186,72]][st];
-    if(x%3!==1)return [0,0,0,0];
-    const hh=[4,7,11,14][st]-Math.floor(hash2(x,st,3)*3);
-    if(y<16-hh)return [0,0,0,0];
-    if(st===3&&y<16-hh+3)return jit([238,202,86],8);
-    return jit(col,10);
-  }));
-  tile(T.OBSIDIAN,(x,y)=>jit([30+Math.sin(x*.7)*4,19+Math.cos(y*.8)*4,57+Math.sin(x+y)*7],5));
-  tile(T.NETHERRACK,(x,y)=>{const v=Math.sin(x*.7+y*.4)*8;return jit([112+v,42+v*.3,38+v*.2],12);});
-  tile(T.SOUL_SAND,(x,y)=>((x>4&&x<12&&y>5&&y<11&&(x+y)%4<2)?[52,35,34,255]:jit([104,70,52],10)));
-  tile(T.QUARTZ_ORE,(x,y)=>((x+y)%7===0||x%6===2?jit([226,218,208],10):jit([110,44,38],12)));
-  tile(T.NETHER_BRICK,(x,y)=>y%5===0||(x+(y%2)*4)%8===7?[54,25,28,255]:jit([106,38,44],8));
-  tile(T.BLACKSTONE,(x,y)=>((x+y)%9===0?[42,42,47,255]:jit([58,58,64],8)));
-  tile(T.GLOWSTONE,(x,y)=>Math.sin(x*1.7)*Math.cos(y*1.2)>.25?[255,226,126,255]:jit([232,166,64],12));
-  tile(T.PORTAL,(x,y)=>{const q=Math.sin(x*.8+y*.35)+Math.cos(y*.7-x*.24);return q>.5?[190,80,246,255]:q<-.6?[70,30,156,255]:[112,50,198,255];});
-  tile(T.BASALT,(x,y)=>jit([70+Math.sin(x*.8)*6,72+Math.sin(y*.6)*5,78],9));
-  tile(T.SHROOMLIGHT,(x,y)=>jit([224,128+Math.sin(x+y)*20,78],9));
-  tile(T.QUARTZ_BLOCK,(x,y)=>x%8===0||y%8===0?[170,160,150,255]:jit([226,220,210],4));
-  tile(T.MYCELIUM,(x,y)=>{const s=((x*3+y*5)&7);return s<2?jit([180,140,200],10):jit([120,90,110],12);});
-  g.putImageData(img,0,0);
-  return cv;
-}
 
-/* ================= ТЕКСТУРЫ 32x32: детальный атлас ================= */
-const TS=32;
-function makeAtlasHi(){
-  const lo=makeAtlas16(),ld=lo.getContext('2d').getImageData(0,0,256,256).data;
-  const W=TS*32,HAT=TS*32,cv=document.createElement('canvas');cv.width=W;cv.height=HAT;
-  const g=cv.getContext('2d'),img=g.createImageData(W,HAT),px=img.data;
-  const cl=v=>v<0?0:v>255?255:v;
-  const put=(t,x,y,c)=>{if(x<0||y<0||x>=TS||y>=TS)return;const i=((((t/32)|0)*TS+y)*W+(t%32)*TS+x)*4;px[i]=cl(c[0]);px[i+1]=cl(c[1]);px[i+2]=cl(c[2]);px[i+3]=c[3]===undefined?255:c[3];};
-  const tile=(t,fn)=>{for(let y=0;y<TS;y++)for(let x=0;x<TS;x++)put(t,x,y,fn(x,y));};
-  /* 1. v6 HQ: билинейное 16→TS + микродеталь */
-  const sample16=(sx,sy,tx0,ty0)=>{
-    const x=Math.max(0,Math.min(15,sx)),y=Math.max(0,Math.min(15,sy));
-    const i=((ty0+y)*256+tx0+x)*4;return [ld[i],ld[i+1],ld[i+2],ld[i+3]];
-  };
-  for(let t=0;t<256;t++){
-    const tx=(t%16)*16,ty=((t/16)|0)*16;
-    for(let y=0;y<TS;y++)for(let x=0;x<TS;x++){
-      const fx=(x+0.5)/TS*16-0.5,fy=(y+0.5)/TS*16-0.5;
-      const x0=Math.floor(fx),y0=Math.floor(fy),x1=x0+1,y1=y0+1;
-      const ax=fx-x0,ay=fy-y0;
-      const c00=sample16(x0,y0,tx,ty),c10=sample16(x1,y0,tx,ty),c01=sample16(x0,y1,tx,ty),c11=sample16(x1,y1,tx,ty);
-      const a=c00[3]*(1-ax)*(1-ay)+c10[3]*ax*(1-ay)+c01[3]*(1-ax)*ay+c11[3]*ax*ay;
-      if(a<8){put(t,x,y,[0,0,0,0]);continue;}
-      const r=c00[0]*(1-ax)*(1-ay)+c10[0]*ax*(1-ay)+c01[0]*(1-ax)*ay+c11[0]*ax*ay;
-      const g2=c00[1]*(1-ax)*(1-ay)+c10[1]*ax*(1-ay)+c01[1]*(1-ax)*ay+c11[1]*ax*ay;
-      const b=c00[2]*(1-ax)*(1-ay)+c10[2]*ax*(1-ay)+c01[2]*(1-ax)*ay+c11[2]*ax*ay;
-      const grain=(hash2(x+t*17,y*13+t,9)-.5)*7;
-      put(t,x,y,[r+grain,g2+grain,b+grain,a>128?255:a]);
-    }
-  }
-  /* 2. утилиты: тайлящийся шум и Вороной */
-  const vn=(x,y,Px,Py,s)=>{
-    const fx=x/TS*Px,fy=y/TS*Py,ix=Math.floor(fx),iy=Math.floor(fy),tx=fx-ix,ty=fy-iy;
-    const a=hash2(ix%Px,iy%Py,s),b=hash2((ix+1)%Px,iy%Py,s),c=hash2(ix%Px,(iy+1)%Py,s),d=hash2((ix+1)%Px,(iy+1)%Py,s);
-    const u=tx*tx*(3-2*tx),v=ty*ty*(3-2*ty);
-    return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v;
-  };
-  const fb=(x,y,s)=>vn(x,y,4,4,s)*.5+vn(x,y,8,8,s+1)*.3+vn(x,y,16,16,s+2)*.2;
-  const vor=(x,y,P,s)=>{
-    const fx=x/TS*P,fy=y/TS*P,ix=Math.floor(fx),iy=Math.floor(fy);let b1=9,b2=9,id=0;
-    for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
-      const cx=ix+dx,cy=iy+dy,wx=((cx%P)+P)%P,wy=((cy%P)+P)%P;
-      const qx=cx+hash2(wx,wy,s),qy=cy+hash2(wx,wy,s+7),dd=Math.hypot(fx-qx,fy-qy);
-      if(dd<b1){b2=b1;b1=dd;id=hash2(wx,wy,s+13);}else if(dd<b2)b2=dd;
-    }
-    return [b1,b2,id];
-  };
-  const M=(c,k)=>[c[0]*k,c[1]*k,c[2]*k];
-  const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
-  const sp=(x,y,s,p)=>hash2(x*3+s,y*5-s,s)<p;
-  /* 3. базовые материалы */
-  const dirtC=(x,y,s)=>{
-    let k=.78+fb(x,y,s)*.42;const v=vor(x,y,7,s+5);
-    let c=[134,96,67];
-    if(v[0]<.2)c=mix(c,v[2]>.5?[170,140,112]:[96,66,46],.7);
-    if(sp(x,y,s,.07))k-=.18;
-    return M(c,k);
-  };
-  const stoneC=(x,y,s)=>{
-    let k=.82+fb(x,y,s)*.36;const v=vor(x,y,5,s+3);
-    if(v[1]-v[0]<.07)k*=.78;
-    if(sp(x,y,s+1,.05))k+=.08;
-    return M([126,126,130],k);
-  };
-  tile(T.GRASS_T,(x,y)=>{
-    let k=.74+fb(x,y,11)*.5+(vn(x,y,32,32,3)-.5)*.3;
-    let c=mix([86,150,50],[120,178,66],vn(x,y,6,6,7));
-    if(sp(x,y,2,.06))k-=.2;
-    return M(c,k);
-  });
-  tile(T.GRASS_S,(x,y)=>{
-    const dp=5+vn(x,0,16,1,9)*5+(x%2?1:0)*hash2(x,1,4)*2;
-    if(y<dp){let k=.72+fb(x,y,11)*.5+(y>dp-2?-.12:0);return M(mix([86,150,50],[120,178,66],vn(x,y,6,6,7)),k);}
-    return dirtC(x,y,3);
-  });
-  tile(T.DIRT,(x,y)=>dirtC(x,y,3));
-  tile(T.STONE,(x,y)=>stoneC(x,y,21));
-  tile(T.COBBLE,(x,y)=>{
-    const v=vor(x,y,4,33);
-    if(v[1]-v[0]<.1)return [58,58,62];
-    const k=.68+v[2]*.5+(fb(x,y,35)-.5)*.3+(v[0]<.25?.08:0);
-    return M([128,128,132],k);
-  });
-  tile(T.PLANKS,(x,y)=>{
-    const row=(y/8)|0,ly=y%8;
-    if(ly===0)return [92,64,34];
-    const seam=(row%2)?8:24;
-    if(x===seam||x===seam+1)return [108,76,40];
-    if((x===seam-3||x===seam+4)&&ly===3)return [74,54,32];
-    const grain=vn(x,y,2,16,41+row);
-    return M([176,140,86],.82+grain*.3+(ly===1?.08:0)+(row%3)*.025);
-  });
-  tile(T.LOG_S,(x,y)=>{
-    const n=vn(x,y,16,3,17),gr=vn(x,y,8,2,5);
-    let k=.66+n*.6;if(gr<.3)k*=.7;
-    const v=vor(x,y,3,29);if(v[0]<.16)k*=.6;
-    return M([108,80,48],k);
-  });
-  tile(T.LOG_T,(x,y)=>{
-    const dx=x-15.5,dy=y-15.5,m=Math.max(Math.abs(dx),Math.abs(dy));
-    if(m>=14)return M([100,74,44],.7+vn(x,y,16,16,3)*.5);
-    const d=Math.hypot(dx,dy)+(fb(x,y,9)-.5)*2.5,ring=Math.sin(d*1.15)*.5+.5;
-    return M([176,142,90],.8+ring*.3+(d<2?-.15:0));
-  });
-  const leaf=(t,base,hole,sd)=>tile(t,(x,y)=>{
-    const n=fb(x,y,sd),v=vor(x,y,6,sd+4);
-    if(n<hole||(v[0]<.1&&hash2(x,y,sd)<.4))return [0,0,0,0];
-    let k=.55+n*.8+(v[0]<.4?.12:-.05);
-    if(sp(x,y,sd,.08))k+=.25;
-    return M(base,k);
-  });
-  leaf(T.LEAVES,[58,132,40],.26,51);leaf(T.SLEAVES,[36,92,58],.26,52);leaf(T.BLEAVES,[120,170,72],.26,53);leaf(T.JLEAVES,[30,150,44],.28,54);
-  tile(T.SAND,(x,y)=>{
-    let k=.93+(hash2(x,y,8)-.5)*.1+(fb(x,y,13)-.5)*.14;
-    if(sp(x,y,3,.05))k-=.1;return M([221,209,152],k);
-  });
-  tile(T.REDSAND,(x,y)=>{
-    let k=.9+(hash2(x,y,8)-.5)*.12+(fb(x,y,14)-.5)*.2;
-    if(sp(x,y,4,.05))k-=.12;return M([192,102,52],k);
-  });
-  tile(T.GRAVEL,(x,y)=>{
-    const v=vor(x,y,7,3);
-    if(v[1]-v[0]<.07)return [60,58,62];
-    return M([128,124,126],.5+v[2]*.7+(fb(x,y,3)-.5)*.2);
-  });
-  tile(T.BRICK,(x,y)=>{
-    const row=(y/8)|0,ly=y%8,off=(row%2)*8,xx=(x+off)%16;
-    if(ly===0||xx===0)return [176,170,164];
-    const id=hash2(((x+off)/16)|0,row,7);
-    return M([158,72,56],.78+id*.3+(fb(x,y,19)-.5)*.3+(ly===1||xx===1?.1:0));
-  });
-  tile(T.SNOW,(x,y)=>M([246,249,252],.93+fb(x,y,4)*.09));
-  tile(T.SNOW_S,(x,y)=>{
-    const dp=6+vn(x,0,16,1,6)*5;
-    return y<dp?M([246,249,252],.93+fb(x,y,4)*.09-(y>dp-2?.06:0)):dirtC(x,y,3);
-  });
-  tile(T.ICE,(x,y)=>{
-    const v=vor(x,y,4,61);
-    if(v[1]-v[0]<.06)return [226,243,252];
-    return M([150,202,240],.88+fb(x,y,63)*.2+(vn(x,y,2,16,3)-.5)*.12);
-  });
-  tile(T.WATER,(x,y)=>{
-    const a=x*Math.PI*2/TS,b=y*Math.PI*2/TS,w=Math.sin(a*2+b*3+fb(x,y,3)*3)*.5+.5;
-    return M([36,92,206],.82+w*.28+(fb(x,y,5)-.5)*.2);
-  });
-  tile(T.LAVA,(x,y)=>{
-    const v=vor(x,y,5,5),e=v[1]-v[0];
-    if(e<.14)return [90,26,8];
-    const t=Math.pow(Math.max(0,1-v[0]/.75),1.4)+(fb(x,y,7)-.5)*.3;
-    return mix([196,60,12],[255,224,84],Math.max(0,Math.min(1,t)));
-  });
-  tile(T.SANDSTONE,(x,y)=>{
-    const band=Math.sin(y*Math.PI*2*3/TS)*.05+(y%11===0?-.12:0);
-    return M([214,198,140],.94+band+(fb(x,y,9)-.5)*.14);
-  });
-  tile(T.SANDSTONE_T,(x,y)=>M([221,208,152],.94+(fb(x,y,13)-.5)*.14+(sp(x,y,3,.05)?-.08:0)));
-  tile(T.BEDROCK,(x,y)=>{
-    const v=vor(x,y,5,15);
-    if(v[1]-v[0]<.1)return [24,24,28];
-    return M([86,86,92],.5+v[2]*.9);
-  });
-  [[T.TERRA_O,[186,102,60]],[T.TERRA_W,[212,182,168]],[T.TERRA_R,[152,64,46]],[T.TERRA_Y,[198,150,74]],[T.TERRA_B,[102,68,50]]].forEach((a,i)=>
-    tile(a[0],(x,y)=>M(a[1],.9+vn(x,y,2,32,70+i)*.14+(hash2(x,y,i)-.5)*.06+(y%16===0?-.05:0))));
-  tile(T.MOSSC,(x,y)=>{
-    const v=vor(x,y,4,33);
-    if(v[1]-v[0]<.1)return [46,62,44];
-    let c=M([128,128,132],.68+v[2]*.5+(fb(x,y,35)-.5)*.3);
-    const m=fb(x,y,71);if(m>.5)c=mix(c,M([66,132,48],.7+vn(x,y,16,16,3)*.6),Math.min(1,(m-.5)*6));
-    return c;
-  });
-  tile(T.GRANITE,(x,y)=>{
-    let c=M([160,106,88],.8+fb(x,y,81)*.4);
-    const h=hash2(x,y,82);if(h<.1)c=[206,156,136];else if(h>.93)c=[112,70,60];return c;
-  });
-  tile(T.ANDESITE,(x,y)=>{
-    let c=M([138,138,140],.82+fb(x,y,83)*.36);
-    const h=hash2(x,y,84);if(h<.08)c=[170,170,172];else if(h>.94)c=[96,96,100];return c;
-  });
-  tile(T.DEEPSLATE,(x,y)=>{
-    const v=vor(x,y,6,87);
-    let k=.78+vn(x,y,8,3,86)*.4;if(v[1]-v[0]<.06)k*=.62;
-    return M([68,68,76],k);
-  });
-  // v6: более выразительные руды — крупные блики на камне
-  const oreHi=(t,col,seed)=>{
-    tile(t,(x,y)=>{
-      let base=stoneC(x,y,seed);
-      const n=fb(x,y,seed+3),v=vor(x,y,6,seed+9);
-      const blob=n>.58&&v[0]<.55;
-      if(blob){
-        const shine=Math.pow(Math.max(0,1-v[0]/.55),1.6);
-        base=mix(base,col,0.55+shine*0.45);
-        if(shine>.7)base=mix(base,[255,255,255],0.15*shine);
-      }
-      if(sp(x,y,seed,.04))base=mix(base,col,.35);
-      return base;
-    });
-  };
-  oreHi(T.COAL,[28,28,32],201);
-  oreHi(T.IRON,[210,168,128],202);
-  oreHi(T.GOLD,[242,200,48],203);
-  oreHi(T.DIAMOND,[72,220,230],204);
-  oreHi(T.COPPER,[180,100,70],205);
-  // улучшенный светокамень / glow
-  tile(T.GLOW,(x,y)=>{
-    const v=vor(x,y,5,210),e=v[1]-v[0];
-    if(e<.12)return mix([255,240,160],[255,200,80],.5);
-    const t=Math.pow(Math.max(0,1-v[0]/.7),1.2)+fb(x,y,211)*.2;
-    return mix([200,140,40],[255,230,120],Math.max(0,Math.min(1,t)));
-  });
-  tile(T.GLOWSTONE,(x,y)=>{
-    const v=vor(x,y,4,220),e=v[1]-v[0];
-    if(e<.1)return [255,210,100];
-    const t=Math.pow(Math.max(0,1-v[0]/.65),1.3);
-    return mix([180,90,20],[255,240,150],Math.max(0,Math.min(1,t+fb(x,y,221)*.15)));
-  });
-  tile(T.NETHERRACK,(x,y)=>{
-    const v=vor(x,y,6,230);
-    let k=.7+fb(x,y,231)*.4;if(v[1]-v[0]<.08)k*=.75;
-    let c=M([118,48,42],k);
-    if(fb(x,y,232)>.72)c=mix(c,[160,60,40],.4);
-    return c;
-  });
-  tile(T.CRYSTAL,(x,y)=>{
-    const v=vor(x,y,4,240);
-    const t=Math.pow(Math.max(0,1-v[0]/.5),1.5);
-    return mix([90,40,160],[210,160,255],Math.max(0,Math.min(1,t+fb(x,y,241)*.2)));
-  });
-  tile(T.JLOG_S,(x,y)=>{
-    const n=vn(x,y,16,3,27);let k=.64+n*.62;if(vn(x,y,8,2,5)<.3)k*=.7;
-    let c=M([92,72,40],k);if(fb(x,y,31)>.62)c=mix(c,[60,110,40],.5);return c;
-  });
-  tile(T.JLOG_T,(x,y)=>{
-    const dx=x-15.5,dy=y-15.5,m=Math.max(Math.abs(dx),Math.abs(dy));
-    if(m>=14)return M([84,66,36],.7+vn(x,y,16,16,3)*.5);
-    const d=Math.hypot(dx,dy)+(fb(x,y,9)-.5)*2.5;return M([170,128,82],.8+(Math.sin(d*1.15)*.5+.5)*.3);
-  });
-  tile(T.CRYSTAL,(x,y)=>{
-    const v=vor(x,y,4,91);
-    if(v[1]-v[0]<.08)return [226,196,255];
-    let c=M([140,84,214],.62+v[2]*.7);if(hash2(x,y,92)<.03)c=[255,255,255];return c;
-  });
-  const ore=(t,oc,sd)=>{
-    const bl=[];for(let i=0;i<6;i++)bl.push([3+hash2(i,sd,1)*26,3+hash2(i,sd,2)*26,2.2+hash2(i,sd,3)*2.6]);
-    const inb=(x,y)=>{for(const b of bl){const dx=x-b[0],dy=y-b[1];if(Math.hypot(dx,dy)<b[2]+(hash2(x,y,sd)-.5)*1.6)return true;}return false;};
-    tile(t,(x,y)=>{
-      if(inb(x,y)){
-        const edge=!inb(x-1,y)||!inb(x,y-1)||!inb(x+1,y)||!inb(x,y+1);
-        let k=.82+fb(x,y,sd+3)*.4;if(!inb(x-1,y)||!inb(x,y-1))k+=.28;else if(!inb(x+1,y)||!inb(x,y+1))k-=.28;
-        if(edge&&hash2(x,y,sd+8)<.2)return M(stoneC(x,y,21),.7);
-        return M(oc,k);
-      }
-      return stoneC(x,y,21);
-    });
-  };
-  ore(T.COAL,[34,34,40],201);ore(T.IRON,[218,172,138],202);ore(T.GOLD,[246,208,60],203);ore(T.COPPER,[226,124,84],205);ore(T.DIAMOND,[100,234,234],204);
-  const wool=(t,c)=>tile(t,(x,y)=>M(c,.86+(((x>>1)+(y>>1))%2?.07:0)+(hash2(x,y,9)-.5)*.1+(y%4===0?-.06:0)));
-  wool(T.WOOLW,[236,236,238]);wool(T.WOOLR,[190,40,42]);wool(T.WOOLB,[52,72,190]);
-  tile(T.CACTUS_S,(x,y)=>{
-    const ridge=x%8,r=ridge<1||ridge>=7;
-    if(!r&&(x%8===4)&&y%5===2)return [236,230,176];
-    if(!r&&(x%8===2||x%8===6)&&y%6===4)return [236,230,176];
-    return M([62,128,44],(r?.55:.82+vn(x,y,8,8,3)*.3));
-  });
-  tile(T.CACTUS_T,(x,y)=>{
-    const m=Math.max(Math.abs(x-15.5),Math.abs(y-15.5));
-    if(m>=13)return M([36,86,30],.8+fb(x,y,3)*.3);
-    return M(m>=9?[72,142,52]:[54,114,40],.85+fb(x,y,5)*.3);
-  });
-  /* 4. растения (с прозрачностью), рисуем 32x32 */
-  const plantTile=(t,draw)=>{
-    for(let y=0;y<TS;y++)for(let x=0;x<TS;x++)put(t,x,y,[0,0,0,0]);
-    draw((x,y,c)=>{x=Math.round(x);y=Math.round(y);if(x>=0&&y>=0&&x<TS&&y<TS)put(t,x,y,[c[0],c[1],c[2],255]);});
-  };
-  const blade=(s,x0,h,lean,col,seed)=>{
-    for(let k=0;k<h;k++){const f=k/h,x=x0+lean*f*f*h*.35,w=f<.15?1:0;
-      const c=M(col,.7+f*.5+(hash2(x0,k,seed)-.5)*.1);
-      s(x,31-k,c);if(w||f<.4&&k%2)s(x+1,31-k,M(c,.85));}
-  };
-  const disc=(s,cx,cy,rx,ry,fn)=>{for(let y=Math.floor(cy-ry);y<=cy+ry;y++)for(let x=Math.floor(cx-rx);x<=cx+rx;x++){const dx=(x-cx)/rx,dy=(y-cy)/ry,d=dx*dx+dy*dy;if(d<=1)s(x,y,fn(dx,dy,d));}};
-  const stem=(s,x,y0,y1)=>{for(let y=y0;y<=y1;y++){s(x,y,M([62,140,44],.8+(y%3)*.08));s(x+1,y,M([62,140,44],.62));}};
-  const leafS=(s,x,y,dir)=>{for(let k=0;k<6;k++)s(x+dir*k,y-(k>>1),M([70,152,50],.8+k*.05));};
-  plantTile(T.TALL,s=>{
-    for(let x=0;x<TS;x++)if(hash2(x,3,77)<.62){const h=7+Math.floor(hash2(x,4,77)*20);blade(s,x,h,(hash2(x,5,77)-.5)*8,[74,156,52],x);}
-  });
-  const flower=(t,pet,cen,kind)=>plantTile(t,s=>{
-    stem(s,15,12,31);leafS(s,16,25,1);leafS(s,15,22,-1);
-    if(kind==='poppy'){
-      for(let a=0;a<5;a++){const an=a*Math.PI*2/5+.3;disc(s,16+Math.cos(an)*3.2,9+Math.sin(an)*3.2,3.2,3.2,(dx,dy,d)=>M(pet,.8+(1-d)*.35));}
-      disc(s,16,9,2,2,()=>cen);
-    }else{
-      for(let a=0;a<12;a++){const an=a*Math.PI/6;for(let r=2;r<=6;r++)s(16+Math.cos(an)*r,9+Math.sin(an)*r,M(pet,.8+(a%2)*.15+r*.02));}
-      disc(s,16,9,2.3,2.3,()=>cen);
-    }
-  });
-  flower(T.FLOWR,[214,38,44],[40,24,24],'poppy');flower(T.FLOWY,[252,212,48],[200,130,20],'dandelion');
-  plantTile(T.TULIP,s=>{
-    stem(s,15,12,31);leafS(s,16,26,1);leafS(s,15,22,-1);
-    disc(s,16,8,4.6,6,(dx,dy,d)=>{if(dy<-.55&&Math.abs(dx)<.25)return M([40,100,40],.0);return M([234,88,150],.72+(1-d)*.4+(dx<0?.1:0));});
-    for(let y=2;y<=4;y++)s(16,y,[0,0,0]);
-  });
-  /* тюльпан: вырез сверху прозрачный */
-  {const t=T.TULIP;for(let y=1;y<=4;y++){put(t,16,y,[0,0,0,0]);}}
-  plantTile(T.ORCHID,s=>{
-    stem(s,15,12,31);leafS(s,16,25,1);leafS(s,15,21,-1);
-    for(let a=0;a<4;a++){const an=a*Math.PI/2+.4;disc(s,16+Math.cos(an)*3.6,9+Math.sin(an)*3.6,3.6,3.6,(dx,dy,d)=>M([60,150,232],.75+(1-d)*.4));}
-    disc(s,16,9,2.4,2.4,()=>[236,240,250]);
-  });
-  plantTile(T.MUSHR,s=>{
-    for(let y=21;y<=30;y++){s(15,y,M([232,220,196],.9));s(16,y,M([232,220,196],.78));s(17,y,M([232,220,196],.64));}
-    disc(s,16,19,8,5.2,(dx,dy,d)=>{let c=M([196,52,48],.7+(1-d)*.45-(dy>.4?.15:0));
-      if(((Math.round(dx*8)+Math.round(dy*5))%5===0)&&dy<.3)c=[246,240,230];return c;});
-    for(let x=9;x<=23;x++)s(x,24,M([150,40,38],.9));
-  });
-  plantTile(T.FERN,s=>{
-    for(let f=-3;f<=3;f++){
-      const ang=f*.38,len=14+(3-Math.abs(f))*2;
-      for(let k=0;k<len;k++){
-        const px=16+Math.sin(ang)*k+f*k*k*.004,py=31-Math.cos(ang)*k*.95;
-        s(px,py,M([60,142,48],.7+k/len*.5));
-        if(k>3&&k%2===0){const l=3-Math.floor(k/len*2.4);for(let q=1;q<=l;q++){s(px-q,py-q*.5,M([74,158,56],.8));s(px+q,py-q*.5,M([74,158,56],.8));}}
-      }
-    }
-  });
-  /* 3. v6 HQ финальный проход: контраст, резкость краёв, микрошум на всех тайлах */
-  const copy=new Uint8ClampedArray(px);
-  const W4=W*4;
-  for(let t=0;t<256;t++){
-    const ox=(t%32)*TS,oy=((t/32)|0)*TS;
-    for(let y=0;y<TS;y++)for(let x=0;x<TS;x++){
-      const i=((oy+y)*W+ox+x)*4;
-      if(copy[i+3]<16)continue;
-      // лёгкий unsharp: центр vs соседи
-      let sr=0,sg=0,sb=0,n=0;
-      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
-        if(!dx&&!dy)continue;
-        const xx=x+dx,yy=y+dy;
-        if(xx<0||yy<0||xx>=TS||yy>=TS)continue;
-        const j=((oy+yy)*W+ox+xx)*4;
-        if(copy[j+3]<16)continue;
-        sr+=copy[j];sg+=copy[j+1];sb+=copy[j+2];n++;
-      }
-      let r=copy[i],g2=copy[i+1],b=copy[i+2];
-      if(n>0){
-        const ar=sr/n,ag=sg/n,ab=sb/n;
-        r=r+(r-ar)*0.35;g2=g2+(g2-ag)*0.35;b=b+(b-ab)*0.35;
-      }
-      // лёгкий контраст
-      r=(r-128)*1.08+128;g2=(g2-128)*1.08+128;b=(b-128)*1.08+128;
-      // микрошум
-      const k=(hash2(x+t*11,y*7+t,41)-.5)*5;
-      px[i]=cl(r+k);px[i+1]=cl(g2+k);px[i+2]=cl(b+k);px[i+3]=255;
-    }
-  }
-  g.putImageData(img,0,0);
-  return cv;
-}
-
-const atlasCv=makeAtlasHi();
-const atlasCtx=atlasCv.getContext('2d');
-const avgCol=[];
-for(let id=0;id<NB;id++){
-  if(!defs[id])continue;
-  const t=defs[id].side,d=atlasCtx.getImageData((t%32)*TS,((t/32)|0)*TS,TS,TS).data;
-  let r=0,g=0,b=0,n=0;for(let i=0;i<d.length;i+=4)if(d[i+3]>128){r+=d[i];g+=d[i+1];b+=d[i+2];n++;}
-  avgCol[id]=n?((r/n)<<16|(g/n)<<8|(b/n)):0x888888;
-}
-const iconCache={};
-function blockIcon(id){
-  if(iconCache[id])return iconCache[id];
-  const S=44,cv=document.createElement('canvas');cv.width=cv.height=S;
-  const g=cv.getContext('2d');g.imageSmoothingEnabled=false;
-  const df=defs[id];
-  function face(t,ox,oy,ax,ay,bx,by,dark){
-    g.save();g.setTransform(ax/TS,ay/TS,bx/TS,by/TS,ox,oy);
-    g.drawImage(atlasCv,(t%32)*TS,((t/32)|0)*TS,TS,TS,0,0,TS+.6,TS+.6);g.restore();
-    if(dark){g.save();g.fillStyle='rgba(0,0,0,'+dark+')';g.beginPath();g.moveTo(ox,oy);g.lineTo(ox+ax,oy+ay);g.lineTo(ox+ax+bx,oy+ay+by);g.lineTo(ox+bx,oy+by);g.closePath();g.fill();g.restore();}
-  }
-  if(df.cross){g.drawImage(atlasCv,(df.top%32)*TS,((df.top/32)|0)*TS,TS,TS,2,2,40,40);}
-  else if(df.part){
-    const W=S,ex=[W/2,-W*.25],ez=[-W/2,-W*.25];
-    const ibox=function(x0,y0,z0,x1,y1,z1,topTile,sideTile){
-      const topX=W/2+x0*ex[0]+z0*ez[0],topY=W+x0*ex[1]+z0*ez[1]-y1*W*.5;
-      const dx=x1-x0,dz=z1-z0,dh=W*.5*(y1-y0),tt=topTile==null?df.top:topTile,st=sideTile==null?df.side:sideTile;
-      face(tt,topX,topY,ex[0]*dx,ex[1]*dx,ez[0]*dz,ez[1]*dz,0);
-      face(st,topX,topY,ex[0]*dx,ex[1]*dx,0,dh,.4);
-      face(st,topX+ez[0]*dz,topY+ez[1]*dz,ez[0]*dz,ez[1]*dz,0,dh,.22);
-    };
-    if(id===78){
-      ibox(.375,0,.375,.625,1,.625);
-      ibox(0,.62,.44,.375,.8,.56);ibox(0,.3,.44,.375,.46,.56);
-      ibox(.44,.62,0,.56,.8,.375);ibox(.44,.3,0,.56,.46,.375);
-      ibox(.625,.62,.44,1,.8,.56);ibox(.625,.3,.44,1,.46,.56);
-      ibox(.44,.62,.625,.56,.8,1);ibox(.44,.3,.625,.56,.46,1);
-    }else{
-      const boxes=partBoxes(id,0,0,0,()=>0,true).slice().sort((a,b)=>(a[0]+a[2]+a[1])-(b[0]+b[2]+b[1]));
-      boxes.forEach(q=>ibox(q[0],q[1],q[2],q[3],q[4],q[5]));
-    }
-  }
-  else{ 
-    const W=S;
-    face(df.top,0,W*.25,W/2,-W*.25,W/2,W*.25,0);
-    face(df.side,0,W*.25,W/2,W*.25,0,W*.5,.22);
-    face(df.side,W/2,W*.5,W/2,-W*.25,0,W*.5,.4);
-  }
-  iconCache[id]=cv;return cv;
-}
-
-const itemCv={},iconCache2={},itemTexCache={};
-function drawExtendedItemIcon(g,id,meta,P,L,ell){
-  const name=String(meta.name||'').toLowerCase(),category=String(meta.category||'material');
-  const parseHex=h=>{const m=/^#?([0-9a-f]{6})$/i.exec(String(h||''));return m?[parseInt(m[1].slice(0,2),16),parseInt(m[1].slice(2,4),16),parseInt(m[1].slice(4,6),16)]:null;};
-  const named=[
-    [/золото|золотой|золотая|золотое/,[235,184,50]],[/серебро|серебрян/,[185,198,207]],
-    [/мифрил/,[88,190,184]],[/кристалл|аметист|эфир|лазурит/,[145,100,220]],
-    [/скальк|душ/,[68,130,130]],[/красн|рубин|багров/,[190,64,65]],
-    [/изумруд|зелён|зелен|ядро|пчел|воск/,[92,160,82]],[/кварц|свет/,[220,220,202]],
-    [/снег|лёд|лед|мор/,[115,180,220]],[/дерев|дос|брев|бочка|лодка/,[150,100,53]],
-    [/еда|суп|пирог|хлеб|мяс|яблок|ягод|рыб|морков|картоф|свекл/,[194,126,64]],
-    [/огонь|плам|лав/,[224,100,42]]
-  ];
-  let c=parseHex(meta.tint);
-  if(!c){const match=named.find(([re])=>re.test(name));c=match?match[1]:[[92,160,190],[180,112,174],[196,156,76],[110,164,92],[132,142,170]][id%5];}
-  const shade=(f)=>c.map(v=>Math.max(0,Math.min(255,Math.round(v*f))));
-  const dark=shade(.52),mid=shade(.78),light=shade(1.22);
-  const rect=(x0,y0,x1,y1,col)=>{for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)P(x,y,col,4);};
-  const cube=()=>{
-    // three readable isometric faces, deliberately high-contrast at 16px
-    L([[8,2],[13,5],[8,8],[3,5],[8,2]],light,3);
-    L([[3,5],[8,8],[8,14],[3,11],[3,5]],mid,3);
-    L([[8,8],[13,5],[13,11],[8,14],[8,8]],dark,3);
-    L([[8,3],[8,7],[4,5]],[255,255,255],2);
-  };
-  switch(category){
-    case 'concrete': case 'glass': case 'terracotta': cube(); if(category==='glass')L([[5,5],[7,4],[10,6],[8,8]],[235,250,255],1); break;
-    case 'candle':
-      rect(6,6,9,13,mid);rect(6,11,9,13,dark);P(7,4,[255,194,65]);P(8,3,[255,232,120]);P(9,4,[255,145,44]);break;
-    case 'bed':
-      rect(2,8,13,11,dark);rect(3,6,13,9,mid);rect(3,6,5,8,light);rect(2,12,3,14,dark);rect(12,12,13,14,dark);rect(5,10,12,10,light);break;
-    case 'banner':
-      rect(3,2,4,14,dark);rect(5,3,12,10,mid);rect(5,3,12,4,light);L([[7,6],[8,7],[9,6],[10,7]],[245,224,150]);break;
-    case 'shulker': case 'decor':
-      if(/рамка|картина/.test(name)){rect(3,3,12,12,dark);rect(5,5,10,10,light);P(8,7,[255,235,160]);}
-      else if(/фонарь|светильник|свеч/.test(name)){rect(5,5,10,12,mid);rect(6,3,9,4,light);rect(6,13,9,14,dark);P(7,7,[255,226,130]);P(8,8,[255,245,170]);}
-      else if(/ступен|плита/.test(name)){rect(3,9,12,12,mid);rect(3,7,12,8,light);rect(4,13,11,13,dark);}
-      else if(/трава|цветок|гриб|хорус/.test(name)){rect(7,8,8,14,dark);ell(8,6,4,3,c,5);P(8,2,light);}
-      else if(/снег|лёд|лед|губка|мох|лишайник/.test(name)){cube();}
-      else{rect(3,5,12,12,mid);rect(4,3,11,5,light);rect(5,8,10,10,dark);L([[5,6],[10,6]],[235,230,210]);}
-      break;
-    case 'dye':
-      ell(8,9,4,5,c,2);ell(7,7,1,2,light,1);P(8,14,dark);break;
-    case 'food':
-      if(/суп|рагу|бульон/.test(name)){rect(3,8,12,12,dark);rect(4,6,11,9,c);ell(6,6,2,1,light,2);ell(10,6,2,1,light,2);}
-      else if(/пирог|торт|хлеб/.test(name)){rect(2,7,13,12,dark);rect(3,5,12,9,c);L([[5,5],[8,4],[11,5]],[255,224,150]);}
-      else{ell(8,9,5,4,c,6);L([[6,6],[8,5],[10,6]],[255,224,150]);P(8,3,[90,150,70]);}
-      break;
-    case 'station':
-      if(/печь|коптиль|плавиль/.test(name)){rect(3,3,12,13,dark);rect(5,5,10,10,mid);rect(6,9,9,12,[232,110,40]);P(8,10,[255,212,88]);}
-      else if(/наковальня|точиль/.test(name)){rect(4,5,11,7,light);rect(6,8,9,11,mid);rect(3,12,12,13,dark);}
-      else{rect(2,9,13,11,dark);rect(3,5,12,8,mid);rect(4,4,11,5,light);rect(5,12,6,14,dark);rect(10,12,11,14,dark);}
-      break;
-    case 'potion':
-      rect(6,2,9,4,light);rect(5,4,10,5,dark);rect(4,6,11,13,dark);rect(5,7,10,12,c);rect(6,7,7,8,light);P(8,10,[255,255,255]);break;
-    case 'enchantment':
-      rect(3,3,12,13,dark);rect(4,4,11,12,c);rect(7,4,8,12,light);rect(5,5,6,6,[245,226,150]);P(10,7,[255,235,150]);break;
-    case 'vehicle':
-      L([[2,10],[13,10],[11,13],[4,13],[2,10]],dark,3);rect(4,8,11,9,mid);P(7,5,light);P(8,6,light);break;
-    case 'tool':
-      L([[4,12],[5,11],[6,10],[7,9],[8,8],[9,7]],[112,78,48],5);
-      if(/компас/.test(name)){ell(9,6,5,5,c,4);L([[9,2],[8,7],[11,10],[10,5]],[245,238,210]);}
-      else{cube();}break;
-    case 'material':
-    default:
-      if(/нить|нить|шнур|верёв/.test(name)){L([[3,12],[5,10],[7,8],[9,6],[11,4],[13,5],[11,7],[9,9],[7,11],[5,13]],[220,218,206]);}
-      else if(/кристалл|осколок|клык|дракон|жемчуг|глаз/.test(name)){L([[8,2],[12,7],[10,13],[6,13],[4,7],[8,2]],light,2);L([[8,4],[8,11],[5,7]],[245,245,255]);}
-      else if(/руда/.test(name)){cube();P(6,6,light);P(10,10,light);}
-      else if(/слиток|пыль|порошок|монета|осколок|пластина/.test(name)){L([[4,6],[11,6],[13,9],[11,12],[4,12],[2,9],[4,6]],mid,3);L([[5,7],[10,7],[11,9],[5,9]],[255,255,255],1);}
-      else{ell(8,8,5,5,c,5);ell(6,6,1,1,light,2);P(8,8,[255,255,255]);}
-      break;
-  }
-}
-// Порядок: дерево, камень, железо, алмаз, золото, незерит, серебро, мифрил/дракон.
-// Индекс 5 обязателен: матрицы незеритовых инструментов и клинков используют mat:5.
-const TIERCOL=[[156,114,62],[132,132,136],[220,220,226],[84,232,226],[250,214,70],[76,78,88],[172,190,204],[142,88,206]];
-function itemCanvas(id){
-  if(itemCv[id])return itemCv[id];
-  const cv=document.createElement('canvas');cv.width=cv.height=16;const g=cv.getContext('2d');
-  const rgb=(c,x,y,j)=>{const k=(hash2(x,y,id)-.5)*(j||14);return 'rgb('+Math.max(0,Math.min(255,c[0]+k))+','+Math.max(0,Math.min(255,c[1]+k))+','+Math.max(0,Math.min(255,c[2]+k))+')';};
-  const P=(x,y,c,j)=>{g.fillStyle=typeof c==='string'?c:rgb(c,x,y,j);g.fillRect(x,y,1,1);};
-  const L=(pts,c,j)=>pts.forEach(p=>P(p[0],p[1],c,j));
-  const ell=(cx,cy,rx,ry,c,j)=>{for(let y=0;y<16;y++)for(let x=0;x<16;x++){const dx=(x+.5-cx)/rx,dy=(y+.5-cy)/ry;if(dx*dx+dy*dy<=1)P(x,y,c,j);}};
-  const diag=[];for(let i=0;i<10;i++)diag.push([2+i,13-i]);
-  const itd=items[id];
-  // Уникальные клинки проходят к своим пиксельным рисункам ниже, а не в общий шаблон инструмента.
-  if(itd&&itd.tool&&id!==IT.HERO_BLADE&&id!==IT.WARDEN_BLADE&&id!==IT.V9_RELIC_BLADE){
-    const kind=['pick','axe','shovel','sword','hoe'].indexOf(itd.tool),hc=TIERCOL[itd.mat]||TIERCOL[0];
-    L(diag,[120,84,44],10);
-    if(kind===0){
-      L([[3,6],[4,5],[5,4],[6,3],[7,3],[8,3],[9,3],[10,4],[11,5],[12,6],[13,7],[5,5],[6,4],[7,4],[8,4],[9,4],[10,5],[11,6],[12,7]],hc,16);
-    }else if(kind===1){
-      L([[7,3],[8,2],[9,2],[10,2],[8,3],[9,3],[10,3],[11,3],[12,3],[9,4],[10,4],[11,4],[12,4],[10,5],[11,5],[12,5]],hc,16);
-    }else if(kind===2){
-      L([[10,2],[11,2],[12,2],[9,3],[10,3],[11,3],[12,3],[13,3],[10,4],[11,4],[12,4],[13,4],[11,5],[12,5]],hc,16);
-    }else if(kind===4){
-      L([[6,4],[7,3],[8,3],[9,3],[10,3],[6,5],[6,6]],hc,16);
-    }else{
-      for(let i=0;i<8;i++){P(6+i,9-i,hc,16);P(7+i,9-i,hc,16);}
-      L([[4,7],[5,8],[7,10],[8,11]],[110,80,44],10);
-      L([[5,10],[4,11],[3,12],[2,13]],[96,66,36],10);
-    }
-    return itemCv[id]=cv;
-  }
-  if(itd&&itd.armor!==undefined){
-    const ac=[[150,98,56],[222,222,228],[250,214,70],[96,232,228],[76,78,88]][itd.amat]||[76,78,88];
-    const mask=(rows,y0)=>{rows.forEach((r,j)=>{for(let x=0;x<16;x++)if(r[x]==='X'){
-      const below=rows[j+1]?rows[j+1][x]==='X':false,edge=!below||r[x-1]!=='X'||r[x+1]!=='X';
-      P(x,y0+j,edge?[ac[0]*.7,ac[1]*.7,ac[2]*.7]:ac,12);}});};
-    const M=[
-      [3,['....XXXXXXXX....','...XXXXXXXXXX...','...XXXXXXXXXX...','...XXXXXXXXXX...','...XXXXXXXXXX...','...XXX....XXX...','...XXX....XXX...']],
-      [2,['..XXXX....XXXX..','.XXXXX....XXXXX.','.XXXXXXXXXXXXXX.','.XXXXXXXXXXXXXX.','..XXXXXXXXXXXX..','...XXXXXXXXXX...','...XXXXXXXXXX...','...XXXXXXXXXX...','...XXXXXXXXXX...','...XXXXXXXXXX...']],
-      [2,['..XXXXXXXXXXXX..','..XXXXXXXXXXXX..','..XXXXXXXXXXXX..','..XXXXX..XXXXX..','..XXXXX..XXXXX..','..XXXXX..XXXXX..','..XXXXX..XXXXX..','..XXXXX..XXXXX..','..XXXXX..XXXXX..']],
-      [6,['..XXXX....XXXX..','..XXXX....XXXX..','..XXXX....XXXX..','.XXXXX....XXXXX.','.XXXXXX..XXXXXX.','.XXXXXX..XXXXXX.']]
-    ][itd.armor];
-    mask(M[1],M[0]);return itemCv[id]=cv;
-  }
-  switch(id){
-    case IT.V9_RELIC:ell(8,8,5,5,[111,74,190],8);L([[5,4],[6,3],[9,12],[10,11],[4,9],[11,6]],[205,174,255],8);P(8,7,[255,244,190]);break;
-    case IT.V9_METEOR:ell(8,8,5.5,4.5,[84,59,51],14);L([[4,5],[7,3],[11,7],[6,11]],[255,130,55],9);P(9,7,[255,211,111]);break;
-    case IT.V9_KEY:L([[3,4],[4,3],[5,3],[6,4],[6,5],[5,6],[4,6],[3,5],[6,5],[7,6],[8,7],[9,8],[10,9],[11,10],[12,11],[10,12],[11,13],[12,12],[13,11]],[230,190,78],8);break;
-    case IT.V9_ELYTRA:L([[2,4],[3,3],[4,3],[5,4],[6,6],[7,8],[8,10],[9,8],[10,6],[11,4],[12,3],[13,3],[14,4],[13,8],[12,10],[11,12],[8,13],[5,12],[4,10],[3,8]],[185,211,232],9);L([[7,7],[8,9],[9,7]],[245,250,255]);break;
-    case IT.V9_LAPIS:for(let i=0;i<38;i++){const x=3+Math.floor(hash2(i,7,19)*10),y=4+Math.floor(hash2(i,9,23)*9);P(x,y,[45,91,205],12);}break;
-    case IT.V9_CORE:ell(8,8,5.5,5.5,[94,206,215],10);ell(8,8,3,3,[30,70,120],5);L([[8,2],[8,4],[12,8],[10,8],[8,14],[6,10],[3,8],[6,6]],[226,255,250],7);break;
-    case IT.V9_RELIC_BLADE:L([[8,1],[8,11],[7,10],[9,10],[8,2],[6,12],[10,12]],[175,130,255],7);L([[8,12],[5,12],[6,14],[10,14],[11,12]],[240,196,90],8);P(8,4,[255,255,230]);break;
-    case IT.DOOR:for(let y=1;y<=14;y++)for(let x=4;x<=11;x++)P(x,y,(x===4||x===11||y===1||y===14||y===8)?[92,62,30]:[170,122,64],6);P(10,8,[240,210,90]);break;
-    case IT.STICK:L(diag,[130,92,48],12);L(diag.map(p=>[p[0]+1,p[1]]),[104,72,36],12);break;
-    case IT.COAL:ell(8,8,5,4.6,[36,36,40],14);L([[6,6],[7,6],[6,7],[10,9],[11,9]],[84,84,92],8);break;
-    case IT.IRON:case IT.GOLD:case IT.COPPER:{
-      const c=id===IT.IRON?[[226,226,230],[176,176,182],[120,120,128]]:id===IT.COPPER?[[244,168,120],[208,112,70],[146,68,38]]:[[255,222,70],[224,174,34],[156,106,18]];
-      for(let y=5;y<=10;y++)for(let x=2;x<=13;x++){
-        const off=(y-5)*.9;if(x<2+off||x>10+off)continue;
-        P(x,y,y===5?c[0]:y>=9?c[2]:c[1],10);
-      }
-      break;
-    }
-    case IT.DIAMOND:{
-      const rows=[[6,9],[4,11],[3,12],[3,12],[4,11],[5,10],[6,9],[7,8]];
-      rows.forEach((r,i)=>{for(let x=r[0];x<=r[1];x++)P(x,3+i,i<2?[190,255,255]:i<5?[84,226,230]:[40,164,190],10);});
-      L([[5,5],[6,5],[5,6]],[240,255,255]);break;
-    }
-    case IT.APPLE:ell(8,9,5,4.6,[204,40,40],16);L([[6,7],[6,8]],[255,150,150]);L([[8,3],[8,4],[9,3]],[96,64,30]);L([[10,3],[11,3],[10,4]],[70,160,50]);break;
-    case IT.PORK:ell(8,8,6,4.5,[240,150,160],12);ell(7,7,3,2,[252,200,206],8);break;
-    case IT.PORK_C:ell(8,8,6,4.5,[170,96,52],18);ell(7,7,3,2,[206,134,84],10);break;
-    case IT.BEEF:ell(8,8,6,4.5,[190,50,62],14);L([[5,7],[6,8],[9,6],[10,9],[8,10]],[240,210,210]);break;
-    case IT.STEAK:ell(8,8,6,4.5,[120,62,40],18);L([[5,7],[6,8],[9,6],[10,9]],[170,100,64]);break;
-    case IT.MUTTON:ell(8,8,5.6,4.4,[224,122,112],14);L([[11,6],[12,5],[12,6]],[240,230,220]);break;
-    case IT.MUTTON_C:ell(8,8,5.6,4.4,[152,92,60],16);L([[11,6],[12,5],[12,6]],[230,220,206]);break;
-    case IT.FLESH:ell(8,8,5.5,4.5,[122,138,70],26);L([[5,6],[11,10],[9,5]],[84,64,40]);break;
-    case IT.BONE:for(let i=0;i<9;i++)P(3+i,12-i,[236,236,226],10);L([[2,12],[3,13],[2,13],[12,3],[13,2],[13,3]],[236,236,226]);break;
-    case IT.POWDER:for(let i=0;i<40;i++){const x=3+Math.floor(hash2(i,1,7)*10),y=7+Math.floor(hash2(i,2,7)*6);if(hash2(x,y,5)>.1)P(x,y,[104,104,112],34);}break;
-    case IT.SEEDS:L([[5,6],[9,5],[7,9],[11,10],[4,11]],[112,164,62],10);L([[6,6],[10,5],[8,9],[12,10],[5,11]],[78,56,32],10);break;
-    case IT.WHEAT:for(const sx of [4,8,12]){for(let y=5;y<=13;y++)P(sx,y,[214,176,70],14);L([[sx,3],[sx,4],[sx-1,5],[sx+1,5],[sx-1,7],[sx+1,7]],[240,206,96],10);}break;
-    case IT.BREAD:ell(8,9,6,3.7,[194,136,58],12);L([[5,7],[8,6],[11,7]],[238,192,112]);L([[4,11],[8,12],[12,11]],[140,90,36]);break;
-    case IT.LEATHER:for(let y=4;y<=12;y++)for(let x=3;x<=12;x++)P(x,y,(x===3||x===12||y===4||y===12)?[112,70,38]:[156,100,56],12);L([[5,6],[7,6],[9,6],[5,10],[7,10],[9,10]],[220,200,150]);break;
-    case IT.STRING:for(let i=0;i<9;i++){P(3+i,12-i,[238,238,238]);if(i%2)P(4+i,12-i,[200,200,204]);}break;
-    case IT.FLINT:L([[7,4],[6,5],[7,5],[8,5],[5,6],[6,6],[7,6],[8,6],[9,6],[5,7],[6,7],[7,7],[8,7],[9,7],[10,7],[4,8],[5,8],[6,8],[7,8],[8,8],[9,8],[5,9],[6,9],[7,9],[8,9],[6,10],[7,10]],[62,62,70],12);L([[7,6],[6,7]],[130,130,140]);break;
-    case IT.ARROW:for(let i=0;i<10;i++)P(3+i,12-i,[130,92,48],8);L([[12,3],[13,2],[13,3],[12,2],[11,2],[13,4]],[150,150,158]);L([[2,12],[2,13],[3,13],[1,13],[2,11],[4,13]],[240,240,240]);break;
-    case IT.BOW:L([[10,2],[11,3],[12,4],[12,5],[12,6],[12,7],[12,8],[12,9],[11,10],[10,11],[9,12]],[150,108,52],10);L([[9,3],[9,4],[8,5],[8,6],[8,7],[8,8],[8,9],[9,10],[9,11]],[232,232,232]);break;
-    case IT.BUCKET:case IT.BUCKET_W:case IT.BUCKET_L:{
-      for(let y=5;y<=12;y++){const half=5-(y-5)*.3;for(let x=Math.ceil(8-half);x<8+half;x++)P(x,y,(x===Math.ceil(8-half)||x>=8+half-1)?[130,130,138]:[200,200,208],10);}
-      if(id===IT.BUCKET)for(let x=4;x<=11;x++)P(x,5,[60,60,66]);
-      else{const c=id===IT.BUCKET_W?[60,120,232]:[244,124,30];for(let y=5;y<=6;y++)for(let x=4;x<=11;x++)P(x,y,c,12);}
-      L([[3,4],[3,3],[4,2],[5,2],[10,2],[11,2],[12,3],[12,4]],[110,110,118]);break;
-    }
-    case IT.FSTEEL:for(let y=7;y<=12;y++)for(let x=3;x<=8;x++)P(x,y,(x===3||y===12)?[130,130,138]:[200,200,208],10);L([[9,5],[10,4],[11,4],[9,6],[10,5],[11,5],[12,5],[10,6],[11,6]],[62,62,70],10);L([[9,8],[10,9],[8,6]],[255,210,60]);break;
-    case IT.GAPPLE:ell(8,9,5,4.6,[250,212,64],16);L([[6,7],[6,8]],[255,244,170]);L([[8,3],[8,4],[9,3]],[96,64,30]);L([[10,3],[11,3],[10,4]],[70,160,50]);break;
-    case IT.FEATHER:for(let i=0;i<9;i++){P(4+i,12-i,[246,246,246]);P(5+i,12-i,[212,212,218]);}L([[3,13],[4,13]],[160,160,170]);break;
-    case IT.CHICKEN:ell(8,8,5,4,[238,202,192],12);L([[12,5],[13,4],[13,5],[12,4]],[236,236,226]);break;
-    case IT.CHICKEN_C:ell(8,8,5,4,[192,122,62],14);L([[12,5],[13,4],[13,5],[12,4]],[232,230,218]);break;
-    /* исправленные иконки предметов Нижнего мира и редких ресурсов */
-    case IT.GOLD_NUGGET:ell(8,8,3.2,3.2,[255,218,72],8);L([[7,6],[8,6],[7,7]],[255,248,170]);break;
-    case IT.EMERALD:case IT.RUBY:case IT.SAPPHIRE:{
-      const c=id===IT.EMERALD?[[174,255,180],[42,196,102],[12,112,68]]:id===IT.RUBY?[[255,166,166],[224,42,62],[120,20,48]]:[[190,236,255],[54,142,235],[22,60,148]];
-      const rows=[[7,8],[5,10],[4,11],[3,12],[4,11],[5,10],[6,9],[7,8]];
-      rows.forEach((r,j)=>{for(let x=r[0];x<=r[1];x++)P(x,4+j,j<2?c[0]:j<6?c[1]:c[2],7);});L([[5,6],[6,5],[5,7]],c[0],3);break;
-    }
-    case IT.QUARTZ:case IT.NETHERITE_SCRAP:case IT.NETHERITE_INGOT:{
-      const c=id===IT.QUARTZ?[[255,255,246],[218,218,208],[148,146,142]]:id===IT.NETHERITE_SCRAP?[[114,92,82],[76,60,58],[42,36,40]]:[[104,102,110],[58,58,68],[32,30,40]];
-      for(let y=5;y<=10;y++)for(let x=2;x<=13;x++){let xx=x-(y-5)*.65;if(xx<2||xx>11)continue;P(x,y,y===5?c[0]:y>8?c[2]:c[1],7);}
-      L([[4,6],[5,6],[6,6]],c[0],2);break;
-    }
-    case IT.GHAST_TEAR:ell(8,7,4,4.5,[232,244,255],6);for(let y=8;y<14;y++){const w=Math.max(1,4-(y-8)*.6);for(let x=8-w;x<=8+w;x++)P(x,y,[214,232,250],6);}L([[6,5],[7,4]],[255,255,255]);break;
-    case IT.ENDER_PEARL:ell(8,8,5,5,[28,118,94],12);ell(7,6,2,2,[130,250,190],8);L([[10,10],[11,9],[10,11]],[8,54,68]);break;
-    case IT.BLAZE_ROD:for(let y=2;y<14;y++){P(7,y,[230,158,48],8);P(8,y,[255,212,88],8);P(9,y,[172,82,28],8);}L([[6,4],[10,7],[6,10],[10,12]],[255,224,116]);break;
-    case IT.NETHER_BRICK_ITEM:for(let y=4;y<12;y++)for(let x=2;x<14;x++)P(x,y,(y===7||x===7)?[64,38,42]:[142,58,52],8);L([[3,5],[4,5],[9,9],[10,9]],[196,96,78]);break;
-    case IT.FIRE_CHARGE:ell(8,8,5,5,[240,92,24],12);ell(8,8,3,4,[255,196,48],8);L([[7,6],[8,4],[9,6],[8,9]],[255,248,158]);break;
-    case IT.BLAZE_POWDER:for(let i=0;i<22;i++){const x=4+Math.floor(hash2(i,3,77)*9),y=4+Math.floor(hash2(i,4,77)*9);P(x,y,[255,194,58],18);}L([[6,5],[7,4],[9,8],[8,10]],[255,238,130]);break;
-    case IT.SLIMEBALL:ell(8,8,5,5,[68,190,72],10);ell(6,6,2,1,[176,255,148],4);L([[10,10],[11,9]],[34,120,54]);break;
-    case IT.MAGMA_CREAM:ell(8,8,5,5,[214,88,30],12);ell(8,8,3,3,[255,184,40],9);L([[6,5],[7,4],[9,8],[8,10]],[255,244,132]);break;
-    case IT.HONEY_BOTTLE:for(let y=4;y<14;y++)for(let x=5;x<11;x++)P(x,y,(x===5||x===10||y===13)?[110,72,36]:[230,158,35],7);for(let x=6;x<10;x++)P(x,2,[184,194,204]);P(6,3,[184,194,204]);P(9,3,[184,194,204]);L([[7,6],[8,6],[7,7]],[255,224,102]);break;
-    case IT.CARROT:for(let y=4;y<14;y++){const w=Math.max(1,4-Math.floor((y-4)*.35));for(let x=8-w;x<=8+w;x++)P(x,y,[238-(y-4)*9,142-(y-4)*5,34],7);}L([[7,4],[6,2],[8,3],[9,1],[10,3]],[60,164,58]);break;
-    case IT.GOLDEN_CARROT:for(let y=4;y<14;y++){const w=Math.max(1,4-Math.floor((y-4)*.35));for(let x=8-w;x<=8+w;x++)P(x,y,[255-(y-4)*4,208-(y-4)*6,45],6);}L([[7,4],[6,2],[8,3],[9,1],[10,3]],[60,164,58]);L([[6,7],[7,7]],[255,248,166]);break;
-    case IT.PUMPKIN:for(let y=4;y<13;y++)for(let x=3;x<13;x++){const rib=x===3||x===12||x===7||x===8;P(x,y,rib?[188,86,22]:[242,138,30],8);}L([[7,3],[8,2],[9,2],[9,4]],[74,116,44]);break;
-    case IT.PUMPKIN_PIE:for(let y=6;y<12;y++)for(let x=3;x<13;x++){const edge=x===3||x===12||y===11;P(x,y,edge?[130,72,30]:[244,154,46],8);}L([[5,7],[6,6],[8,6],[10,7]],[255,214,116]);break;
-    case IT.RAW_FISH:case IT.COOKED_FISH:{const c=id===IT.RAW_FISH?[100,164,192]:[198,138,72];ell(7,8,5,3.2,c,10);L([[11,8],[13,6],[13,10],[11,8]],c,6);P(4,7,[20,34,46]);L([[6,6],[7,5],[8,6]],[230,248,255],5);if(id===IT.COOKED_FISH)L([[6,8],[8,9],[9,7]],[238,206,138]);break;}
-    case IT.PRISMARINE_SHARD:L([[4,4],[5,4],[6,5],[7,6],[8,7],[9,8],[10,9],[11,10],[12,11],[7,7],[8,8]],[72,212,176],8);L([[4,5],[5,6],[6,7],[7,8]],[166,255,228]);break;
-    case IT.PRISMARINE_CRYSTALS:for(const a of [[4,5],[9,4],[7,9]]){const [x,y]=a;L([[x,y-2],[x+1,y-1],[x+2,y],[x+1,y+1],[x,y+2],[x-1,y+1],[x-2,y],[x-1,y-1]],[104,244,212],6);P(x,y,[226,255,246]);}break;
-    case IT.NAUTILUS_SHELL:ell(8,8,5,5,[180,112,72],8);ell(8,8,3.5,3.5,[242,194,132],5);ell(8,8,1.8,1.8,[128,74,58],3);L([[5,5],[6,4],[7,4]],[255,230,184]);break;
-    case IT.HEART_OF_SEA:ell(8,8,5,5,[42,182,194],6);ell(8,8,3,3,[100,244,238],8);L([[6,6],[7,5],[9,8],[8,10]],[228,255,244]);break;
-    case IT.ENDER_EYE:ell(8,8,6,4,[156,174,88],6);ell(8,8,3.3,3.3,[56,196,126],4);ell(8,8,1.6,1.6,[24,48,80],2);P(7,6,[255,255,240]);break;
-    case IT.GLOW_BERRIES:L([[8,5],[7,8],[9,10],[6,12],[10,13]],[72,142,56],8);for(const a of [[7,4],[10,8],[5,11],[11,13]]){ell(a[0],a[1],2,2,[255,112,38],5);P(a[0]-1,a[1]-1,[255,216,112]);}break;
-    case IT.PHANTOM_MEMBRANE:L([[2,4],[5,3],[8,5],[12,3],[14,6],[11,8],[13,12],[9,11],[6,13],[4,9]],[128,188,196],5);L([[4,5],[7,6],[10,6],[7,10],[5,8]],[66,122,142],4);break;
-    case IT.TOTEM:for(let y=3;y<14;y++)for(let x=5;x<11;x++)P(x,y,(x===5||x===10||y===3||y===13)?[132,82,34]:[226,174,60],7);ell(8,7,2,2,[52,136,84],4);L([[6,10],[7,11],[8,10],[9,11]],[64,142,92]);L([[7,4],[8,4],[9,4]],[255,236,132]);break;
-    // v5.1: иконки новых предметов
-    case IT.MUSHROOM_STEW:
-      // Тёмная деревянная миска с насыщенным бульоном и грибами.
-      for(let y=8;y<13;y++)for(let x=3;x<13;x++){
-        const edge=x===3||x===12||y===12;
-        P(x,y,edge?[92,58,34]:[170,112,58],8);
-      }
-      for(let y=6;y<9;y++)for(let x=4;x<12;x++)P(x,y,[126,78,42],5);
-      ell(6,7,2,1.6,[204,72,72],4);ell(10,7,1.8,1.5,[210,82,70],4);
-      P(6,6,[238,190,160]);P(10,6,[238,190,160]);L([[8,6],[9,5]],[78,148,62]);break;
-    case IT.FISH_PIE:
-      for(let y=6;y<13;y++)for(let x=2;x<14;x++){
-        const edge=x===2||x===13||y===12;
-        P(x,y,edge?[132,76,34]:[232,166,76],7);
-      }
-      for(let x=4;x<12;x++)P(x,7,[255,216,130],5);
-      L([[5,8],[6,7],[7,8],[8,7],[9,8],[10,7]],[174,118,58],5);
-      L([[6,10],[8,9],[10,10]],[236,208,152],4);break;
-    case IT.BOWL:for(let y=8;y<13;y++)for(let x=3;x<13;x++){const edge=x===3||x===12||y===12;P(x,y,edge?[90,60,30]:[160,110,55],8);}L([[4,8],[11,8]],[120,80,40]);break;
-    case IT.SADDLE:for(let y=6;y<12;y++)for(let x=3;x<13;x++)P(x,y,[110,70,40],10);L([[5,5],[6,4],[10,4],[11,5]],[90,55,30]);L([[7,7],[8,7],[7,8],[8,8]],[60,40,20]);L([[4,9],[12,9]],[180,140,60]);break;
-    case IT.FISHING_ROD:L([[3,13],[4,12],[5,11],[6,10],[7,9],[8,8],[9,7],[10,6],[11,5],[12,4]],[130,90,45],10);L([[12,4],[13,5],[13,6],[12,7]],[200,200,210]);L([[11,5],[10,6]],[220,220,230]);break;
-    case IT.SHIELD:for(let y=2;y<14;y++)for(let x=4;x<12;x++){const edge=x===4||x===11||y===2||y===13;P(x,y,edge?[80,90,100]:[160,170,185],8);}L([[6,5],[7,4],[8,4],[9,5],[8,6],[7,6]],[200,60,50]);break;
-    case IT.POTION_HEAL:case IT.POTION_SPEED:case IT.POTION_STR:case IT.POTION_NIGHT:{
-      const col=id===IT.POTION_HEAL?[220,60,80]:id===IT.POTION_SPEED?[80,160,255]:id===IT.POTION_STR?[220,100,40]:[140,80,220];
-      for(let y=5;y<14;y++)for(let x=5;x<11;x++)P(x,y,(x===5||x===10||y===13)?[90,90,100]:col,6);
-      for(let x=6;x<10;x++)P(x,3,[180,190,200]);P(6,4,[180,190,200]);P(9,4,[180,190,200]);
-      L([[7,7],[8,7]],[255,255,255]);break;
-    }
-    case IT.XP_BOTTLE:for(let y=4;y<14;y++)for(let x=5;x<11;x++)P(x,y,(x===5||x===10||y===13)?[60,100,40]:[120,220,80],6);for(let x=6;x<10;x++)P(x,2,[180,190,200]);L([[7,7],[8,8],[6,9]],[200,255,150]);break;
-    case IT.QUEST_MEDAL:ell(8,9,5,5,[220,180,40],8);ell(8,9,3,3,[255,230,90],4);L([[8,3],[8,5]],[180,140,30],6);P(8,9,[255,255,200]);break;
-    case IT.HERO_BLADE:L([[8,2],[8,12],[7,11],[9,11]],[200,210,230],8);L([[5,13],[11,13],[6,14],[10,14]],[90,70,40],6);L([[7,4],[9,5]],[255,240,180]);break;
-    case IT.ANCIENT_RELIC:for(let y=4;y<13;y++)for(let x=4;x<12;x++)P(x,y,(x+y)%3===0?[60,40,80]:[100,60,140],8);ell(8,8,2,2,[200,160,255],4);break;
-    case IT.VILLAGE_CREST:L([[8,2],[4,6],[4,12],[12,12],[12,6],[8,2]],[180,50,50],8);ell(8,8,2,2,[220,180,60],4);break;
-    case IT.EXPLORER_MAP:for(let y=3;y<14;y++)for(let x=3;x<13;x++)P(x,y,[210,190,140],6);L([[5,5],[6,7],[8,6],[10,8],[9,10]],[80,120,60],5);P(7,9,[200,50,40]);break;
-    case IT.WARDEN_TROPHY:for(let y=4;y<13;y++)for(let x=5;x<11;x++)P(x,y,[80,30,40],8);ell(8,7,3,3,[180,40,50],6);L([[6,3],[10,3],[8,2]],[200,160,40]);break;
-    case IT.WARDEN_BLADE:L([[8,1],[8,13],[7,12],[9,12]],[180,40,50],10);L([[5,14],[11,14]],[40,20,30],6);L([[7,3],[9,4]],[255,120,80]);break;
-    case IT.WARDEN_CORE:ell(8,8,5,5,[120,20,40],10);ell(8,8,3,3,[255,80,60],8);P(8,8,[255,220,180]);break;
-    case IT.NPICK:case IT.NAXE:case IT.NSHOVEL:case IT.NSWORD:{
-      // netherite tools — dark metal + stick
-      L([[4,12],[5,11],[6,10],[7,9],[8,8],[9,7]],[40,40,48],10);
-      if(id===IT.NPICK){L([[8,4],[9,5],[10,6],[11,5],[12,4],[11,3],[10,2],[9,3]],[50,50,58],8);}
-      else if(id===IT.NAXE){L([[9,3],[10,3],[11,4],[11,5],[10,6],[9,6],[8,5]],[50,50,58],8);}
-      else if(id===IT.NSHOVEL){L([[9,3],[10,3],[10,4],[9,5],[8,5]],[50,50,58],8);}
-      else{L([[9,2],[9,3],[9,4],[9,5],[9,6],[8,3],[10,3]],[50,50,58],8);}
-      L([[5,11],[6,10]],[100,70,40]);break;
-    }
-    case IT.ARM_N:case IT.ARM_N+1:case IT.ARM_N+2:case IT.ARM_N+3:{
-      const c=[45,45,52];
-      if(id===IT.ARM_N){for(let y=3;y<9;y++)for(let x=4;x<12;x++)P(x,y,c,8);L([[5,5],[6,6],[9,6],[10,5]],[70,70,80]);}
-      else if(id===IT.ARM_N+1){for(let y=3;y<13;y++)for(let x=3;x<13;x++)if(x>4&&x<11||y>5)P(x,y,c,8);}
-      else if(id===IT.ARM_N+2){for(let y=5;y<14;y++)for(let x=4;x<12;x++)P(x,y,c,8);L([[7,5],[8,5]],[20,20,24]);}
-      else{for(let y=9;y<14;y++)for(let x=4;x<12;x++)P(x,y,c,8);L([[5,10],[10,10]],[70,70,80]);}
-      break;
-    }
-    default:{
-      if(itd&&id>=300)drawExtendedItemIcon(g,id,itd,P,L,ell);
-      else{ell(8,8,5,5,[122,132,142],10);L([[5,5],[10,10],[5,10],[10,5]],[202,210,220],4);}
-      break;
-    }
-  }
-  return itemCv[id]=cv;
-}
-function iconFor(id){
-  // Inventory item IDs may alias a placeable block through items[id].placeBlock.
-  // Resolve the target block before invoking blockIcon; otherwise blockIcon
-  // receives an item ID (no defs entry) and the inventory tile becomes blank.
-  if(defs[id])return blockIcon(id);
-  const meta=items[id];
-  if(meta&&Number.isInteger(meta.placeBlock)&&defs[meta.placeBlock])return blockIcon(meta.placeBlock);
-  if(iconCache2[id])return iconCache2[id];
-  const cv=document.createElement('canvas');cv.width=cv.height=44;const g=cv.getContext('2d');g.imageSmoothingEnabled=false;
-  g.drawImage(itemCanvas(id),0,0,44,44);return iconCache2[id]=cv;
-}
-function itemTex(id){
-  if(itemTexCache[id])return itemTexCache[id];
-  const t=new THREE.CanvasTexture(itemCanvas(id));t.magFilter=t.minFilter=THREE.NearestFilter;t.generateMipmaps=false;return itemTexCache[id]=t;
-}
-
-/* ---------- P0 CI: проверка видимости иконок всех блоков и предметов ---------- */
-function auditIconRegistry(){
-  const ids=Array.from(new Set(
-    Object.keys(defs).concat(Object.keys(items)).map(Number).filter(Number.isFinite)
-  )).sort((a,b)=>a-b);
-  const surface=typeof OffscreenCanvas==='function'
-    ?new OffscreenCanvas(44,44)
-    :Object.assign(document.createElement('canvas'),{width:44,height:44});
-  const ctx=surface.getContext('2d',{willReadFrequently:true});
-  const failures=[];let visiblePixels=0,blocks=0,itemCount=0;
-  if(!ctx)throw new Error('Icon audit: 2D canvas context is unavailable');
-  for(const id of ids){
-    try{
-      const source=iconFor(id);
-      if(defs[id])blocks++;else itemCount++;
-      if(!source||!source.width||!source.height)throw new Error('icon canvas is empty');
-      ctx.clearRect(0,0,44,44);
-      ctx.drawImage(source,0,0,44,44);
-      const pixels=ctx.getImageData(0,0,44,44).data;let count=0;
-      for(let i=3;i<pixels.length;i+=4)if(pixels[i]>0)count++;
-      if(count===0)throw new Error('rendered icon has zero non-transparent pixels');
-      visiblePixels+=count;
-    }catch(err){failures.push({id,name:(defs[id]||items[id]||{}).name||'unknown',error:String(err&&err.message||err)});}
-  }
-  return {ok:failures.length===0,total:ids.length,blocks:blocks,items:itemCount,visiblePixels:visiblePixels,failures:failures};
-}
-// Accessible to browser-based CI without exposing mutable registries.
+const atlasSystem=createAtlas({documentRef:document,registries:{T,defs,NB},THREE});
+const atlasCv=atlasSystem.canvas;
+const avgCol=atlasSystem.avgColors;
+const atlasTex=atlasSystem.texture;
+const iconSystem=createIconSystem({
+  atlas:atlasSystem,registries:{defs,items,IT,T,NB},geometry:{partBoxes},THREE,
+  documentRef:document,
+  OffscreenCanvasRef:typeof OffscreenCanvas==='function'?OffscreenCanvas:null
+});
+const {blockIcon,iconFor,itemTex,audit:auditIconRegistry}=iconSystem;
+const {itemTexCache}=iconSystem.caches;
 window.KubomirIconAudit=Object.freeze({run:auditIconRegistry});
 
 const ICON_AUDIT_MODE=new URLSearchParams(location.search).get('test')==='icons';
+
 if(ICON_AUDIT_MODE){
   const report=auditIconRegistry();
   document.documentElement.setAttribute('data-icon-audit',report.ok?'pass':'fail');
@@ -1659,25 +603,14 @@ if(ICON_AUDIT_MODE){
 /* ================= THREE: сцена, шейдер, небо ================= */
 const $=id=>document.getElementById(id);
 const canvas=$('c'),app=$('app');
-const renderer=new THREE.WebGLRenderer({canvas:canvas,antialias:false,powerPreference:'default',alpha:false,depth:true,stencil:false,preserveDrawingBuffer:false,failIfMajorPerformanceCaveat:false});
-renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,MAX_DEVICE_PIXEL_RATIO));
-renderer.autoClear=false;
-// v6: меньше работы GPU по умолчанию
-try{renderer.shadowMap.enabled=false;}catch(e){}
-const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(75,1,.05,520);
-camera.rotation.order='YXZ';scene.add(camera);
-// Небо рендерится отдельно: skyCamera имеет постоянную позицию (0,0,0) и
-// получает от игровой камеры только ориентацию и проекцию. Поэтому трансляция
-// игрока/P.x/P.y/P.z физически не может переместить светила или звёзды.
-const skyScene=new THREE.Scene(),skyCamera=new THREE.PerspectiveCamera(75,1,.05,520);
-skyCamera.rotation.order='YXZ';skyCamera.position.set(0,0,0);
-const handScene=new THREE.Scene(),handCam=new THREE.PerspectiveCamera(55,1,.01,10);
-scene.fog=new THREE.Fog(0x87bfe8,40,120);
-const ambient=new THREE.AmbientLight(0xffffff,.7),sunLight=new THREE.DirectionalLight(0xffffff,.6);
-scene.add(ambient,sunLight);
 
-const atlasTex=new THREE.CanvasTexture(atlasCv);
-atlasTex.magFilter=THREE.NearestFilter;atlasTex.minFilter=THREE.NearestMipmapLinearFilter;atlasTex.generateMipmaps=true;atlasTex.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy?renderer.capabilities.getMaxAnisotropy():4);
+const renderSystem=createRenderer({THREE,canvas,appElement:app,deviceMemory:DEVICE_MEMORY_GB,devicePixelRatio:window.devicePixelRatio});
+const {renderer,scene,camera,skyScene,skyCamera,handScene,handCam,ambient,sunLight}=renderSystem;
+atlasTex.magFilter=THREE.NearestFilter;
+atlasTex.minFilter=THREE.NearestMipmapLinearFilter;
+atlasTex.generateMipmaps=true;
+atlasTex.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy?renderer.capabilities.getMaxAnisotropy():4);
+
 // v5: цветное освещение суток — uMoon
 const U={uAtlas:{value:atlasTex},uDay:{value:1},uMoon:{value:0},uTint:{value:new THREE.Vector3(1,1,1)},uFog:{value:new THREE.Color(0x87bfe8)},uNear:{value:40},uFar:{value:120},uAlpha:{value:1},uTime:{value:0},uHP:{value:new THREE.Vector4(0,0,0,0)},uCamera:{value:new THREE.Vector3()}};
 const VS=`uniform float uTime;attribute vec3 aLight;varying vec2 vUv;varying vec3 vL;varying float vD;varying vec3 vWP;
@@ -1711,24 +644,15 @@ const solidMat=new THREE.ShaderMaterial({uniforms:U,vertexShader:VS,fragmentShad
 const UW=Object.assign({},U,{uAlpha:{value:.74}});
 const waterMat=new THREE.ShaderMaterial({uniforms:UW,vertexShader:VS,fragmentShader:FS,side:THREE.DoubleSide,transparent:true,depthWrite:false,defines:{WATER:''}});
 
-function makeGeo(b){
-  const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(b.P),3));
-  g.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(b.U),2));
-  g.setAttribute('aLight',new THREE.BufferAttribute(new Float32Array(b.A),3));
-  g.setIndex(new THREE.BufferAttribute(new Uint32Array(b.I),1));
-  g.computeBoundingSphere();return g;
-}
-function disposeChunkMesh(c){
-  if(c.mesh){scene.remove(c.mesh);c.mesh.geometry.dispose();c.mesh=null;}
-  if(c.wmesh){scene.remove(c.wmesh);c.wmesh.geometry.dispose();c.wmesh=null;}
-}
-function meshChunk(w,c){
-  const r=buildMesh(w,c);disposeChunkMesh(c);
-  if(r.solid.I.length){const m=new THREE.Mesh(makeGeo(r.solid),solidMat);m.position.set(c.cx*CS,0,c.cz*CS);scene.add(m);c.mesh=m;}
-  if(r.water.I.length){const m=new THREE.Mesh(makeGeo(r.water),waterMat);m.position.set(c.cx*CS,0,c.cz*CS);m.renderOrder=2;scene.add(m);c.wmesh=m;}
-  c.meshed=true;
-}
+
+const makeGeo=buffer=>createGeometry(THREE,buffer);
+const newBuf=newBuffer;
+const chunkMesher=createChunkMesher({
+  THREE,scene,solidMat,waterMat,K,CS,H,ID,defs,OPAQUE,PART,T,
+  partBoxes,getQuality:()=>quality
+});
+renderSystem.attachChunkMesher(chunkMesher);
+const {meshChunk,disposeChunkMesh}=renderSystem;
 
 /* небо */
 const skyGroup=new THREE.Group();skyScene.add(skyGroup);
@@ -1899,71 +823,16 @@ function blockGeo(id){
   }
   return makeGeo(b);
 }
-/* ================= ЗВУК ================= */
-let AC=null,master=null,noiseBuf=null,musicGain=null,sfxBus=null,wxBus=null,musicTimer=null;
+
 let masterVolume=.55,musicVolume=.4,sfxVolume=.7,wxVolume=.6,quality=2;
-function audioInit(){
-  if(AC)return;
-  try{
-    AC=new (window.AudioContext||window.webkitAudioContext)();
-    master=AC.createGain();master.gain.value=masterVolume;master.connect(AC.destination);
-    musicGain=AC.createGain();musicGain.gain.value=musicVolume;musicGain.connect(master);
-    sfxBus=AC.createGain();sfxBus.gain.value=sfxVolume;sfxBus.connect(master);
-    wxBus=AC.createGain();wxBus.gain.value=wxVolume;wxBus.connect(master);
-    noiseBuf=AC.createBuffer(1,AC.sampleRate*.6,AC.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
-    startMusicLoop();
-  }catch(e){AC=null;}
-}
-function startMusicLoop(){
-  if(!AC||musicTimer)return;
-  const notes=[196,220,247,262,294,330,349,392];
-  const chord=[[0,2,4],[1,3,5],[2,4,6],[0,3,5]];
-  let step=0;
-  function tick(){
-    if(!AC){musicTimer=setTimeout(tick,2000);return;}
-    if(musicVolume<=0.01||!musicGain||state==='menu'){musicTimer=setTimeout(tick,1800);return;}
-    try{
-      const t=AC.currentTime,ch=chord[step%chord.length];
-      for(let i=0;i<3;i++){
-        const o=AC.createOscillator(),g=AC.createGain(),f=AC.createBiquadFilter();
-        o.type=i===0?'sine':'triangle';
-        o.frequency.value=notes[ch[i]%notes.length]*(i===2?0.5:1);
-        f.type='lowpass';f.frequency.value=900;
-        g.gain.setValueAtTime(0.001,t);
-        g.gain.linearRampToValueAtTime(0.03*(1-i*0.2),t+0.45);
-        g.gain.exponentialRampToValueAtTime(0.001,t+3.2);
-        o.connect(f);f.connect(g);g.connect(musicGain);
-        o.start(t);o.stop(t+3.4);
-      }
-      step++;
-    }catch(e){}
-    musicTimer=setTimeout(tick,2800+Math.random()*900);
-  }
-  musicTimer=setTimeout(tick,1600);
-}
-const SND={stone:['lowpass',1500,.9,.14],grass:['lowpass',800,.8,.16],wood:['bandpass',520,.9,.13],sand:['lowpass',2600,.5,.2],glass:['bandpass',4200,.8,.22],water:['bandpass',700,.7,.34]};
-function sfx(kind,vol,rate){
-  if(!AC)return;const s=SND[kind]||SND.stone,t=AC.currentTime;
-  const src=AC.createBufferSource();src.buffer=noiseBuf;src.playbackRate.value=(rate||1)*(.85+Math.random()*.3);
-  const f=AC.createBiquadFilter();f.type=s[0];f.frequency.value=s[1];f.Q.value=s[0]==='bandpass'?3:.7;
-  const g=AC.createGain();g.gain.setValueAtTime(s[2]*vol,t);g.gain.exponentialRampToValueAtTime(.001,t+s[3]);
-  src.connect(f);f.connect(g);g.connect(sfxBus||master);src.start(t,Math.random()*.2,s[3]+.05);
-  if(kind==='glass'||kind==='wood'){
-    const o=AC.createOscillator(),og=AC.createGain();o.type=kind==='glass'?'triangle':'sine';o.frequency.value=kind==='glass'?2400+Math.random()*600:180+Math.random()*40;
-    og.gain.setValueAtTime(.12*vol,t);og.gain.exponentialRampToValueAtTime(.001,t+s[3]);o.connect(og);og.connect(master);o.start(t);o.stop(t+s[3]+.02);
-  }
-}
-function pop(){
-  if(!AC)return;const t=AC.currentTime,o=AC.createOscillator(),g=AC.createGain();
-  o.type='square';o.frequency.setValueAtTime(300,t);o.frequency.exponentialRampToValueAtTime(110,t+.09);
-  g.gain.setValueAtTime(.09,t);g.gain.exponentialRampToValueAtTime(.001,t+.1);o.connect(g);g.connect(master);o.start(t);o.stop(t+.12);
-}
-function oink(){
-  if(!AC)return;const t=AC.currentTime,o=AC.createOscillator(),g=AC.createGain();
-  o.type='sawtooth';o.frequency.setValueAtTime(240,t);o.frequency.linearRampToValueAtTime(130,t+.22);
-  const f=AC.createBiquadFilter();f.type='lowpass';f.frequency.value=700;
-  g.gain.setValueAtTime(.16,t);g.gain.exponentialRampToValueAtTime(.001,t+.25);o.connect(f);f.connect(g);g.connect(master);o.start(t);o.stop(t+.27);
-}
+const audioSystem=createAudioSystem({
+  windowRef:window,getGameState:()=>state,
+  getEnvironment:()=>({world,state,dimension,player:P,BIOME,SEA,exposedSky})
+});
+const {
+  init:audioInit,startMusicLoop,sfx,pop,oink,voice,noiseBurst,
+  sfxHurt,sfxEat,sfxBoom,sfxMob,sfxTwang,sfxThunder
+}=audioSystem;
 
 /* ================= ИКОНКИ HUD, РУКА, ДОП. ЗВУКИ ================= */
 /* иконки HUD: сердца, голод, пузыри */
@@ -1991,171 +860,16 @@ const HUD={};
   HUD.a0=mk(shield,'#c4cad6','#3a3e48',0,'#ffffff');HUD.a1=mk(shield,'#c4cad6','#3a3e48',1,'#ffffff');HUD.a2=mk(shield,'#c4cad6','#3a3e48',2);
 })();
 
-/* рука игрока — исправленная привязка предметов к кисти (v7.0.2) */
+
 const planeGeo=new THREE.PlaneGeometry(1,1);
-const armGeo=new THREE.BoxGeometry(.3,.3,.8);
-const armMat=new THREE.MeshBasicMaterial({color:0xc89268});
-// Маленькая пиксельная кисть поверх нижней части рукояти: предмет больше не выглядит парящим.
-const handGripGeo=new THREE.BoxGeometry(.16,.14,.12);
-const handGripMat=new THREE.MeshBasicMaterial({color:0xc89268});
-// Dedicated torch viewmodel: visible wooden handle + layered emissive-looking flame.
-// Using real 3D boxes avoids the paper-thin cross-plane that was used for a world block.
-const torchHandleGeo=new THREE.BoxGeometry(.055,.34,.055);
-const torchFlameGeo=new THREE.BoxGeometry(.105,.14,.085);
-const torchCoreGeo=new THREE.BoxGeometry(.052,.085,.052);
-const torchHandleMat=new THREE.MeshBasicMaterial({color:0x80502b});
-const torchFlameMat=new THREE.MeshBasicMaterial({color:0xff7a18});
-const torchCoreMat=new THREE.MeshBasicMaterial({color:0xffe36a});
-function makeTorchViewModel(){
-  const root=new THREE.Group();
-  const handle=new THREE.Mesh(torchHandleGeo,torchHandleMat);handle.position.set(0,-.035,0);
-  const flame=new THREE.Mesh(torchFlameGeo,torchFlameMat);flame.position.set(0,.19,0);
-  const core=new THREE.Mesh(torchCoreGeo,torchCoreMat);core.position.set(0,.205,-.006);
-  root.add(handle);root.add(flame);root.add(core);
-  return root;
-}
 const itemMats={};
 function itemMat(id){
   if(!itemMats[id])itemMats[id]=new THREE.MeshBasicMaterial({map:itemTex(id),transparent:true,alphaTest:.5,side:THREE.DoubleSide});
   return itemMats[id];
 }
-const hand=new THREE.Group();handScene.add(hand);
-let handMesh=null,handGripMesh=null,handId=-2,torchI=0,bobK=0,swapT=0,prevHeld=-1,handLSw=0,camOff=0,prevPY=null;
-const handL=new THREE.Group();handScene.add(handL);let handLMesh=null,handLId=-2;
-function setHandL(id){
-  if(id===handLId)return;handLId=id;handLSw=1;
-  if(handLMesh){handL.remove(handLMesh);handLMesh=null;}
-  if(!id)return;
-  // v6.1: в левой руке только факел и щит
-  if(id!==ID.TORCH && !(items[id]&&items[id].shield))return;
-  if(id===ID.TORCH){
-    handLMesh=makeTorchViewModel();
-    handLMesh.rotation.set(.08,-.18,.06);handLMesh.scale.set(.68,.72,.7);handLMesh.position.set(0,.09,-.055);
-  }else if(isBlockItem(id)){
-    handLMesh=new THREE.Mesh(blockGeo(id),solidMat);
-    handLMesh.rotation.set(.25,-.6,0);handLMesh.scale.set(.45,.45,.45);
-  }else{
-    handLMesh=new THREE.Mesh(planeGeo,itemMat(id));
-    // щит
-    handLMesh.scale.set(.85,.95,1);handLMesh.rotation.set(.15,.35,-.25);handLMesh.position.set(0,.02,.05);
-  }
-  handL.add(handLMesh);
-}
-function heldItemClass(id,it){
-  if(isBlockItem(id))return 'block';
-  if(it.tool)return it.tool==='sword'?'sword':'tool';
-  if(it.fishing)return 'fishing';
-  if(it.bow)return 'bow';
-  if(it.shield)return 'shield';
-  if(it.potion||it.xpBottle)return 'bottle';
-  if(it.armor!==undefined)return 'armor';
-  if(it.food!==undefined)return 'food';
-  if(id===IT.EXPLORER_MAP||id===IT.QUEST_MEDAL||id===IT.VILLAGE_CREST)return 'paper';
-  if(id===IT.SADDLE||id===IT.BUCKET||id===IT.BUCKET_W||id===IT.BUCKET_L||id===IT.BOWL)return 'utility';
-  if(id===IT.ANCIENT_RELIC||id===IT.WARDEN_TROPHY||id===IT.WARDEN_CORE||id===IT.TOTEM)return 'relic';
-  return 'material';
-}
-function setHand(id){
-  if(id===handId)return;handId=id;
-  if(handMesh){hand.remove(handMesh);handMesh=null;}
-  if(handGripMesh){hand.remove(handGripMesh);handGripMesh=null;}
-  if(!id){
-    handMesh=new THREE.Mesh(armGeo,armMat);
-    handMesh.rotation.set(.3,-.3,0);handMesh.position.set(.1,-.15,.15);
-  }else if(id===ID.TORCH){
-    handMesh=makeTorchViewModel();
-    const sx=.78,sy=.78,px=.02,py=.15,pz=-.035;
-    handMesh.userData.handClass='torch';
-    handMesh.userData.baseHandScale=[sx,sy];
-    handMesh.userData.baseHandPosition=[px,py,pz];
-    handMesh.scale.set(sx,sy,1);handMesh.rotation.set(.04,-.08,.06);handMesh.position.set(px,py,pz);
-    handGripMesh=new THREE.Mesh(handGripGeo,handGripMat);
-    handGripMesh.userData.baseHandPosition=[.02,-.075,.035];
-    handGripMesh.position.set(.02,-.075,.035);handGripMesh.rotation.set(.08,0,.08);
-  }else if(isBlockItem(id)){
-    handMesh=new THREE.Mesh(blockGeo(id),solidMat);
-    handMesh.rotation.set(.35,.55,.12);handMesh.scale.set(.42,.42,.42);handMesh.position.set(.02,-.02,-.02);
-    handMesh.userData.handClass='block';
-  }else{
-    handMesh=new THREE.Mesh(planeGeo,itemMat(id));
-    const it=items[id]||{},kind=heldItemClass(id,it);
-    let sx=.62,sy=.62,rx=.08,ry=-.16,rz=.24,px=.02,py=-.12,pz=0;
-    switch(kind){
-      case 'tool':
-        sx=.78;sy=.78;rx=-.08;ry=-.12;rz=.88;px=.02;py=.26;pz=-.02;break;
-      case 'sword':
-        sx=.82;sy=.82;rx=-.04;ry=-.08;rz=(id===IT.HERO_BLADE||id===IT.WARDEN_BLADE)?.02:.88;
-        px=.02;py=(id===IT.HERO_BLADE||id===IT.WARDEN_BLADE)?.23:.27;pz=-.02;break;
-      case 'bow':
-        sx=.84;sy=.88;rx=.08;ry=-.25;rz=-.12;px=.02;py=.14;pz=.02;break;
-      case 'fishing':
-        sx=.9;sy=.98;rx=.12;ry=-.12;rz=.82;px=.03;py=.28;pz=0;break;
-      case 'shield':
-        sx=.82;sy=.9;rx=.1;ry=-.25;rz=.12;px=.03;py=.12;pz=.05;break;
-      case 'bottle':
-        sx=.62;sy=.76;rx=.02;ry=-.12;rz=.02;px=.04;py=-.08;pz=.02;break;
-      case 'food':
-        sx=.64;sy=.64;rx=.24;ry=-.2;rz=.56;px=.05;py=-.13;pz=.01;break;
-      case 'armor':
-        sx=.72;sy=.72;rx=.16;ry=-.2;rz=.34;px=.03;py=-.12;pz=.02;break;
-      case 'paper':
-        sx=.76;sy=.7;rx=-.08;ry=.08;rz=-.28;px=.02;py=-.12;pz=.03;break;
-      case 'utility':
-        sx=.7;sy=.74;rx=.18;ry=-.22;rz=.18;px=.04;py=-.1;pz=.02;break;
-      case 'relic':
-        sx=.68;sy=.68;rx=.1;ry=-.18;rz=.38;px=.04;py=-.12;pz=.02;break;
-      default:
-        sx=.58;sy=.58;rx=.1;ry=-.16;rz=.28;px=.04;py=-.14;pz=.02;break;
-    }
-    handMesh.userData.handClass=kind;
-    handMesh.scale.set(sx,sy,1);
-    handMesh.userData.baseHandScale=[sx,sy];
-    handMesh.userData.baseHandPosition=[px,py,pz];
-    handMesh.rotation.set(rx,ry,rz);handMesh.position.set(px,py,pz);
-    if(it.tool||it.fishing){
-      handGripMesh=new THREE.Mesh(handGripGeo,handGripMat);
-      handGripMesh.userData.baseHandPosition=[.05,it.fishing?-.14:-.09,.12];
-      handGripMesh.position.set(.05,it.fishing?-.14:-.09,.12);
-      handGripMesh.rotation.set(.12,0,.12);
-    }
-  }
-  hand.add(handMesh);
-  if(handGripMesh)hand.add(handGripMesh);
-}
-
-/* дополнительные звуки */
-function voice(wave,f0,f1,dur,gain,filt,vib){
-  if(!AC)return;const t=AC.currentTime,o=AC.createOscillator(),g=AC.createGain(),f=AC.createBiquadFilter();
-  o.type=wave;o.frequency.setValueAtTime(f0,t);o.frequency.linearRampToValueAtTime(f1,t+dur);
-  f.type='lowpass';f.frequency.value=filt;
-  g.gain.setValueAtTime(gain,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
-  if(vib){const l=AC.createOscillator(),lg=AC.createGain();l.frequency.value=vib;lg.gain.value=f0*.08;l.connect(lg);lg.connect(o.frequency);l.start(t);l.stop(t+dur);}
-  o.connect(f);f.connect(g);g.connect(sfxBus||master);o.start(t);o.stop(t+dur+.02);
-}
-function noiseBurst(type,freq,dur,gain){
-  if(!AC)return;const t=AC.currentTime,s=AC.createBufferSource(),f=AC.createBiquadFilter(),g=AC.createGain();
-  s.buffer=noiseBuf;f.type=type;f.frequency.value=freq;g.gain.setValueAtTime(gain,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
-  s.connect(f);f.connect(g);g.connect(sfxBus||master);s.start(t,Math.random()*.1,dur+.02);
-}
-function sfxHurt(){voice('sawtooth',260,90,.2,.18,900);}
-function sfxEat(){for(let i=0;i<3;i++)setTimeout(()=>noiseBurst('bandpass',900+i*200,.07,.35),i*110);}
-function sfxBoom(v){noiseBurst('lowpass',380,.9,.9*(v==null?1:v));voice('sine',90,30,.7,.5*(v==null?1:v),300);}
-function sfxMob(type,v){
-  v=v==null?1:v;
-  switch(type){
-    case 'pig':voice('sawtooth',250,130,.22,.14*v,700);break;
-    case 'cow':voice('sawtooth',140,95,.55,.16*v,500,5);break;
-    case 'sheep':voice('sawtooth',320,250,.5,.12*v,900,22);break;
-    case 'zombie':voice('sawtooth',95,60,.6,.16*v,420,6);break;
-    case 'skeleton':noiseBurst('bandpass',2600,.12,.3*v);noiseBurst('bandpass',3200,.1,.25*v);break;
-    case 'wither_skeleton':noiseBurst('lowpass',780,.22,.38*v);noiseBurst('bandpass',1900,.14,.24*v);break;
-    case 'magma_cube':noiseBurst('lowpass',420,.2,.34*v);voice('sine',180,95,.18,.18*v,250);break;
-    case 'creeper':noiseBurst('highpass',3000,.9,.3*v);break;
-    case 'spider':noiseBurst('highpass',2500,.35,.25*v);break;
-    case 'enderman':noiseBurst('bandpass',420,.28,.22*v);voice('sine',90,58,.38,.18*v,180);break;
-  }
-}
-function sfxTwang(){voice('triangle',420,160,.12,.14,1600);}
+const handSystem=createHandSystem({THREE,handScene,solidMat,planeGeo,itemMat,blockGeo,items,ID,IT,isBlockItem});
+const {hand,handL,setHand,setHandL,heldItemClass}=handSystem;
+let torchI=0,bobK=0,swapT=0,prevHeld=-1,camOff=0,prevPY=null;
 
 /* ================= ИГРА: состояние, выживание, инвентарь ================= */
 const IS_TOUCH=('ontouchstart' in window)&&matchMedia('(pointer:coarse)').matches;
@@ -2486,7 +1200,7 @@ function wearShieldStack(stack,isOffhand){
   if(!stack)return;const meta=itemMetaSafe(stack.id);if(!meta||!meta.shield||!(meta.dur>0))return;
   if(window.KubomirV9&&window.KubomirV9.durabilityChance&&!window.KubomirV9.durabilityChance(stack))return;
   stack.d=(stack.d||0)+1;if(stack.d>=meta.dur){if(isOffhand)offArr[0]=null;else if(inv[sel]===stack)inv[sel]=null;sfx('glass',.6,1.4);}
-  if(isOffhand)handLId=-2;else handId=-2;invDirty=true;hotbarDirty=true;
+  if(isOffhand)handSystem.resetOffhand();else handSystem.resetMainHand();invDirty=true;hotbarDirty=true;
 }
 function toolOf(s){const meta=s&&!isBlockItem(s.id)?itemMetaSafe(s.id):null;return meta&&meta.tool?meta:null;}
 function canHarvest(id,s){
@@ -3574,6 +2288,7 @@ function startWorld(sd,saved){
     if(saved.settings){
       rd=clampRenderDistance(saved.settings.rd);
       masterVolume=Math.max(0,Math.min(1,Number.isFinite(+saved.settings.volume)?+saved.settings.volume:.55));
+      audioSystem.setVolumes({master:masterVolume});
       quality=Math.max(1,Math.min(3,Math.floor(+saved.settings.quality||2)));
       if(saved.settings.difficulty!==undefined)difficulty=Math.max(0,Math.min(3,Math.floor(+saved.settings.difficulty||2)));
       for(let i=0;i<=3;i++){const el=$('d'+i);if(el)el.classList.toggle('on',i===difficulty);}
@@ -5124,7 +3839,7 @@ function iconURL(id){
 function mkIcon(id){const d=document.createElement('div');d.className='ico';d.style.backgroundImage='url('+iconURL(id)+')';return d;}
 function vib(ms){try{if(navigator.vibrate)navigator.vibrate(ms);}catch(e){}}
 document.addEventListener('pointerdown',e=>{
-  audioInit();if(AC&&AC.state==='suspended')AC.resume();
+  audioInit();audioSystem.resume();
   const t=e.target.closest?e.target.closest('.btn,.s,.slot,.tb'):null;
   if(t){noiseBurst('bandpass',2400,.03,.1);if(t.classList.contains('tb'))vib(10);}
 },true);
@@ -5629,7 +4344,7 @@ addEventListener('keydown',e=>{
     // v6.1: в левую руку только факел и щит
     if(offArr[0]&&offArr[0].ench&&offArr[0].ench.curse_binding&&survival()){showMsg('Проклятие несъёмности не позволяет убрать щит');}
     else if(a&&!(a.id===ID.TORCH||(items[a.id]&&items[a.id].shield))){showMsg('В левую руку — только факел или щит');}
-    else{inv[sel]=offArr[0];offArr[0]=a;invDirty=true;handLId=-2;handId=-2;sfx('stone',.5,1.4);}
+    else{inv[sel]=offArr[0];offArr[0]=a;invDirty=true;handSystem.resetOffhand();handSystem.resetMainHand();sfx('stone',.5,1.4);}
   }
   if(e.code==='KeyP')pauseGame();
   if(e.code.startsWith('Digit')){const n=+e.code.slice(5);if(n>=1&&n<=9)selectSlot(n-1);}
@@ -5767,10 +4482,10 @@ $('rd').addEventListener('input',e=>{rd=clampRenderDistance(e.target.value);e.ta
 /* v5 UI: подсказки в меню */
 const menuTips=['Совет: факелы отпугивают монстров','Совет: удочка ловит у воды (ПКМ)','Совет: зелья крафтятся из миски + ингредиент','Совет: волки злятся стаей','Совет: в глубоком океане есть руины','Совет: незерит сильнее алмаза'];
 (function cycleMenuHint(){const el=$('menuHint');if(!el)return;let i=0;el.textContent=menuTips[0];setInterval(()=>{i=(i+1)%menuTips.length;el.textContent=menuTips[i];},5000);})();
-$('volume').addEventListener('input',e=>{masterVolume=Math.max(0,Math.min(1,(+e.target.value||0)/100));$('volVal').textContent=Math.round(masterVolume*100)+'%';if(master)master.gain.setTargetAtTime(masterVolume,AC.currentTime,.04);});
-$('volMusic').addEventListener('input',e=>{musicVolume=Math.max(0,Math.min(1,(+e.target.value||0)/100));$('musVal').textContent=Math.round(musicVolume*100)+'%';if(musicGain)musicGain.gain.setTargetAtTime(musicVolume,AC.currentTime,.04);});
-$('volSfx').addEventListener('input',e=>{sfxVolume=Math.max(0,Math.min(1,(+e.target.value||0)/100));$('sfxVal').textContent=Math.round(sfxVolume*100)+'%';if(sfxBus)sfxBus.gain.setTargetAtTime(sfxVolume,AC.currentTime,.04);});
-$('volWx').addEventListener('input',e=>{wxVolume=Math.max(0,Math.min(1,(+e.target.value||0)/100));$('wxVolVal').textContent=Math.round(wxVolume*100)+'%';if(wxBus)wxBus.gain.setTargetAtTime(wxVolume,AC.currentTime,.04);});
+$('volume').addEventListener('input',e=>{masterVolume=Math.max(0,Math.min(1,(+e.target.value||0)/100));$('volVal').textContent=Math.round(masterVolume*100)+'%';audioSystem.setVolumes({master:masterVolume});});
+$('volMusic').addEventListener('input',e=>{musicVolume=Math.max(0,Math.min(1,(+e.target.value||0)/100));$('musVal').textContent=Math.round(musicVolume*100)+'%';audioSystem.setVolumes({music:musicVolume});});
+$('volSfx').addEventListener('input',e=>{sfxVolume=Math.max(0,Math.min(1,(+e.target.value||0)/100));$('sfxVal').textContent=Math.round(sfxVolume*100)+'%';audioSystem.setVolumes({sfx:sfxVolume});});
+$('volWx').addEventListener('input',e=>{wxVolume=Math.max(0,Math.min(1,(+e.target.value||0)/100));$('wxVolVal').textContent=Math.round(wxVolume*100)+'%';audioSystem.setVolumes({weather:wxVolume});});
 $('quality').addEventListener('input',e=>{quality=Math.max(1,Math.min(3,+e.target.value||2));applyQuality();});
 $('bSave').addEventListener('click',()=>{$('pauseHint').textContent=saveGame()?'Сохранение отправлено в хранилище':'Не удалось сохранить: хранилище недоступно';});
 $('bQuit').addEventListener('click',toMenu);
@@ -5869,133 +4584,8 @@ function strike(x,z){
   if(survival()&&!P.dead&&dist<2.8&&Math.abs(P.y-c)<4)hurtPlayer(6,x,z,'Поражён молнией');
   for(const m of mobs.slice())if(Math.hypot(m.x-x,m.z-z)<3.5)damageMob(m,12,x,z);
 }
-function sfxThunder(v){
-  if(!AC)return;const t=AC.currentTime,s=AC.createBufferSource(),f=AC.createBiquadFilter(),g=AC.createGain();
-  s.buffer=noiseBuf;s.loop=true;f.type='lowpass';f.frequency.setValueAtTime(420,t);f.frequency.exponentialRampToValueAtTime(70,t+2.8);
-  g.gain.setValueAtTime(.001,t);g.gain.exponentialRampToValueAtTime(1.3*v,t+.06);g.gain.exponentialRampToValueAtTime(.55*v,t+.5);g.gain.exponentialRampToValueAtTime(.001,t+3);
-  s.connect(f);f.connect(g);g.connect(master);s.start(t);s.stop(t+3.1);
-  voice('sine',70,28,1.6,.5*v,200);
-}
-/* фоновый шум дождя и ветра */
-let rainG=null,windG=null;
-/* v5: эмбиент-звук биомов — кроссфейд 0.8 с */
-const AMB={
-  cur:-1, // 0 forest, 1 cave, 2 swamp, 3 nether, 4 ocean, -1 none
-  nodes:{}, // id -> {g, sources[]}
-  targetGains:{},
-  ready:false
-};
-function ambMakeNoiseBuf(sec){
-  const n=AC.sampleRate*sec,b=AC.createBuffer(1,n,AC.sampleRate),d=b.getChannelData(0);
-  for(let i=0;i<n;i++)d[i]=Math.random()*2-1;return b;
-}
-function ambEnsure(){
-  if(!AC||AMB.ready)return;AMB.ready=true;
-  const noise=ambMakeNoiseBuf(3);
-  function chain(filterType,freq,q,baseGain){
-    const s=AC.createBufferSource();s.buffer=noise;s.loop=true;
-    const f=AC.createBiquadFilter();f.type=filterType;f.frequency.value=freq;f.Q.value=q||0.7;
-    const g=AC.createGain();g.gain.value=0;
-    s.connect(f);f.connect(g);g.connect(master);s.start(0,Math.random()*2);
-    return {g:g,f:f,s:s,base:baseGain||0.08};
-  }
-  // 0 forest: soft noise + bird-like FM
-  const forest=chain('bandpass',1800,0.6,0.04);
-  const bird=AC.createOscillator();bird.type='sine';bird.frequency.value=1400;
-  const birdFM=AC.createOscillator();birdFM.frequency.value=4.5;
-  const birdFMg=AC.createGain();birdFMg.gain.value=180;
-  birdFM.connect(birdFMg);birdFMg.connect(bird.frequency);
-  const birdG=AC.createGain();birdG.gain.value=0;
-  const birdFilter=AC.createBiquadFilter();birdFilter.type='bandpass';birdFilter.frequency.value=2200;birdFilter.Q.value=4;
-  bird.connect(birdFilter);birdFilter.connect(birdG);birdG.connect(master);
-  bird.start();birdFM.start();
-  AMB.nodes[0]={g:forest.g,extraG:birdG,base:0.045,extraBase:0.025,f:forest.f};
-  // 1 cave: low hum + drip bursts via gain pulses
-  const cave=chain('lowpass',220,0.9,0.06);
-  AMB.nodes[1]={g:cave.g,base:0.07,f:cave.f,dripT:0};
-  // 2 swamp: sawtooth croak via LFO
-  const swampOsc=AC.createOscillator();swampOsc.type='sawtooth';swampOsc.frequency.value=110;
-  const swampLFO=AC.createOscillator();swampLFO.frequency.value=1.8;
-  const swampLFOg=AC.createGain();swampLFOg.gain.value=40;
-  swampLFO.connect(swampLFOg);swampLFOg.connect(swampOsc.frequency);
-  const swampF=AC.createBiquadFilter();swampF.type='lowpass';swampF.frequency.value=400;
-  const swampG=AC.createGain();swampG.gain.value=0;
-  swampOsc.connect(swampF);swampF.connect(swampG);swampG.connect(master);
-  swampOsc.start();swampLFO.start();
-  const swampNoise=chain('bandpass',600,0.5,0.03);
-  AMB.nodes[2]={g:swampG,extraG:swampNoise.g,base:0.035,extraBase:0.02};
-  // 3 nether: rumble + wind
-  const neth=chain('lowpass',140,0.8,0.08);
-  const nethW=chain('bandpass',900,0.4,0.04);
-  AMB.nodes[3]={g:neth.g,extraG:nethW.g,base:0.09,extraBase:0.035};
-  // 4 ocean: waves — noise + LFO on filter
-  const ocean=chain('bandpass',500,0.7,0.06);
-  const oceanLFO=AC.createOscillator();oceanLFO.frequency.value=0.12;
-  const oceanLG=AC.createGain();oceanLG.gain.value=280;
-  oceanLFO.connect(oceanLG);oceanLG.connect(ocean.f.frequency);oceanLFO.start();
-  AMB.nodes[4]={g:ocean.g,base:0.07,f:ocean.f};
-}
-function ambKindFromWorld(){
-  if(!world||state==='menu')return -1;
-  if(dimension==='nether')return 3;
-  const col=world.column(Math.floor(P.x),Math.floor(P.z));
-  const under=!exposedSky(P.x,P.y+1.2,P.z)&&P.y<col.h-3;
-  if(under)return 1;
-  const b=col.biome;
-  if(b===BIOME.OCEAN||b===BIOME.BEACH||b===BIOME.RIVER||b===BIOME.MANGROVE)return 4;
-  if(b===BIOME.SWAMP)return 2;
-  if(b===BIOME.FOREST||b===BIOME.BIRCH||b===BIOME.JUNGLE||b===BIOME.PLAINS||b===BIOME.SAVANNA||b===BIOME.CHERRY)return 0;
-  // ice spikes / tundra → quiet (none) or cave-like cold
-  if(b===BIOME.ICE_SPIKES||b===BIOME.TUNDRA)return -1;
-  return -1;
-}
-function updateAmbient(dt){
-  if(!AC)return;ambEnsure();
-  const want=ambKindFromWorld();
-  const t=AC.currentTime,xf=0.8;
-  // v6.1: под землёй природа/погода затихают
-  let depthMul=1;
-  if(world&&dimension==='overworld'){
-    const col=world.column(Math.floor(P.x),Math.floor(P.z));
-    const under=!exposedSky(P.x,P.y+1.2,P.z);
-    if(under){
-      const depth=Math.max(0,(col.h||SEA)-(P.y|0));
-      depthMul=Math.max(0.05,1-depth/28);
-    }
-  }
-  for(const id in AMB.nodes){
-    const n=AMB.nodes[id],on=+id===want;
-    // cave node (1) stays audible underground; surface ambients fade
-    const surfaceish=(+id!==1);
-    const mul=surfaceish?depthMul:1;
-    const tg=on?(n.base||0.05)*mul:0;
-    n.g.gain.setTargetAtTime(tg,t,xf/3);
-    if(n.extraG)n.extraG.gain.setTargetAtTime(on?(n.extraBase||0.02)*mul:0,t,xf/3);
-  }
-  // cave drips
-  if(want===1&&AMB.nodes[1]){
-    AMB.nodes[1].dripT=(AMB.nodes[1].dripT||0)-dt;
-    if(AMB.nodes[1].dripT<=0){
-      AMB.nodes[1].dripT=1.5+Math.random()*3.5;
-      try{
-        const o=AC.createOscillator();o.type='sine';o.frequency.value=800+Math.random()*600;
-        const g=AC.createGain();g.gain.setValueAtTime(0.001,t);g.gain.exponentialRampToValueAtTime(0.08,t+0.02);g.gain.exponentialRampToValueAtTime(0.001,t+0.18);
-        o.connect(g);g.connect(master);o.start(t);o.stop(t+0.2);
-      }catch(e){}
-    }
-  }
-  AMB.cur=want;
-}
+function updateAmbient(dt){audioSystem.updateAmbient(dt);}
 
-function wxAudio(){
-  if(!AC||rainG)return;
-  const n=AC.sampleRate*3,b=AC.createBuffer(1,n,AC.sampleRate),d=b.getChannelData(0);
-  for(let i=0;i<n;i++)d[i]=Math.random()*2-1;
-  const mk=(type,fr,q)=>{const s=AC.createBufferSource();s.buffer=b;s.loop=true;const f=AC.createBiquadFilter();f.type=type;f.frequency.value=fr;f.Q.value=q||.7;const g=AC.createGain();g.gain.value=0;s.connect(f);f.connect(g);g.connect(wxBus||master);s.start(0,Math.random()*2);return {g:g,f:f};};
-  const r=mk('bandpass',2600,.45);rainG=r.g;
-  const w=mk('lowpass',420,.8);windG=w.g;
-  const lfo=AC.createOscillator(),lg=AC.createGain();lfo.frequency.value=.13;lg.gain.value=.03;lfo.connect(lg);lg.connect(windG.gain);lfo.start();
-}
 function updateWeather(dt,sim,st){
   const cam=camera.position;
   if(sim&&(dimension==='end'||dimension==='aether')){WX.state=0;WX.sky=0;WX.pk=0;WX.flash=0;WX.kind=0;WX.T=0;}
@@ -6032,25 +4622,7 @@ function updateWeather(dt,sim,st){
     const cnt=Math.floor(rainA.n*Math.min(1,WX.pk*1.1)),sc=Math.floor(snowA.n*Math.min(1,WX.pk*1.1)),t=performance.now()/1000;
     if(WX.kind===1)stepPrecip(rainA,dt,cam,cnt,t);else stepPrecip(snowA,dt,cam,sc,t);
   }
-  /* звук */
-  if(AC){
-    wxAudio();
-    if(rainG){
-      const t=AC.currentTime,on2=sim&&st!=='menu';
-      // v6.1: глубже под землёй — тише дождь/ветер
-      let depthFade=1;
-      if(world&&dimension==='overworld'){
-        const col=world.column(Math.floor(P.x),Math.floor(P.z));
-        if(!exposedSky(P.x,P.y+1.2,P.z)){
-          const depth=Math.max(0,(col.h||SEA)-(P.y|0));
-          depthFade=Math.max(0.02,1-depth/22);
-        }
-      }
-      const rv=on2?.26*WX.pk*(WX.kind===1?1:0)*(.18+.82*WX.expo)*depthFade:0;
-      const wv=on2?.03+(.16*WX.sky+(WX.kind===2?.1*WX.pk:0))*(.35+.65*WX.expo)*depthFade:0;
-      rainG.gain.setTargetAtTime(rv,t,.4);windG.gain.setTargetAtTime(wv,t,.5);
-    }
-  }
+  audioSystem.updateWeatherAudio({sim,state:st,weather:WX});
   /* подпись рядом с часами */
   const T2=WX.T||0;
   const lab=WX.pk>.15?(WX.kind===2?'снег':(T2===2&&WX.pk>.6?'гроза':'дождь')):(WX.sky>.25?'пасмурно':'');
@@ -6136,10 +4708,7 @@ function updateSky(dt,uwMode){
 }
 
 /* ---------- главный цикл ---------- */
-function resize(){
-  const w=Math.max(1,app.clientWidth),h=Math.max(1,app.clientHeight);
-  renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();handCam.aspect=w/h;handCam.updateProjectionMatrix();
-}
+function resize(){return renderSystem.resize(app.clientWidth,app.clientHeight);}
 let appliedQuality=null;
 function applyQuality(){
   const cap=Math.min(quality===1?1:quality===2?1.1:1.25,MAX_DEVICE_PIXEL_RATIO);
@@ -6428,7 +4997,7 @@ function frameBody(now){
   frameStage='held-item-viewmodel';const hs=held();guardedFrameTask('held-item-model',()=>setHand(hs?hs.id:0),null);
   const ofh=offArr[0];guardedFrameTask('offhand-model',()=>setHandL(ofh?ofh.id:0),null);
   const hid=hs?hs.id:0;if(hid!==prevHeld){prevHeld=hid;swapT=1;}
-  swapT=Math.max(0,swapT-dt*4.5);handLSw=Math.max(0,handLSw-dt*4.5);
+  swapT=Math.max(0,swapT-dt*4.5);const handLSw=handSystem.advanceOffhandTransition(dt);
   handL.position.set(-.62-Math.cos(P.bob)*.012*bobK,-.58+Math.sin(P.bob*2)*.012*bobK-handLSw*handLSw*.55,-1.02);
   const lamp=function(q){return q&&q.id===ID.TORCH;}; // bugfix: GLOW в руке не подсвечивает
   torchI+=(((lamp(hs)||lamp(ofh))?1:0)-torchI)*Math.min(1,dt*10);
@@ -6441,6 +5010,8 @@ function frameBody(now){
   const heldDef=hs&&!isBlockItem(hs.id)?(items[hs.id]||{}):null;
   const heldClass=heldDef?heldItemClass(hs.id,heldDef):(hs?(hs.id===ID.TORCH?'torch':'block'):'empty');
   const holdingTool=heldClass==='tool'||heldClass==='sword'||heldClass==='fishing';
+  const handMesh=handSystem.handMesh;
+  const handGripMesh=handSystem.handGripMesh;
   if(handMesh&&handMesh.userData.baseHandScale){
     handMesh.scale.set(handMesh.userData.baseHandScale[0]*handViewScale,handMesh.userData.baseHandScale[1]*handViewScale,1);
     const bp=handMesh.userData.baseHandPosition;handMesh.position.set(bp[0]*handViewScale,bp[1]*handViewScale,bp[2]);

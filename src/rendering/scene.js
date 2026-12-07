@@ -135,7 +135,7 @@ export function createChunkMesher(context) {
   if (!THREE || !scene || typeof partBoxes !== 'function') {
     throw new TypeError('createChunkMesher requires THREE, scene and partBoxes');
   }
-  let quality = getQuality();
+  let quality = 2;
   const FACES = exportsFaces;
   const AOV = exportsAov;
   const QA = exportsQA;

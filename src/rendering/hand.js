@@ -16,7 +16,7 @@ export function classifyHeldItem(id, it, { IT, isBlockItem }) {
 
 export function createHandSystem(context) {
   const {
-    THREE, handScene, solidMat, planeGeo, armGeo, armMat,
+    THREE, handScene, solidMat, planeGeo,
     itemMat, blockGeo, items, ID, IT, isBlockItem
   } = context;
   if (!THREE || !handScene || typeof itemMat !== 'function' ||
@@ -24,6 +24,8 @@ export function createHandSystem(context) {
     throw new TypeError('Hand system requires THREE, handScene and item/block geometry services');
   }
 
+  const armGeo = new THREE.BoxGeometry(.3,.3,.8);
+  const armMat = new THREE.MeshBasicMaterial({color:0xc89268});
   const handGripGeo = new THREE.BoxGeometry(.16,.14,.12);
   const handGripMat = new THREE.MeshBasicMaterial({color:0xc89268});
   const torchHandleGeo = new THREE.BoxGeometry(.055,.34,.055);

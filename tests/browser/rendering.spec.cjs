@@ -55,6 +55,7 @@ test('renderer settings preserve the existing WebGL and device-aware pixel-ratio
 
 test('atlas and icon factories preserve 32x32 tile layout, transparent pixels and item-to-block aliases', async ({ page }) => {
   await page.goto('/?test-api=1', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => typeof window.KubomirTestAPI?.registries?.snapshot === 'function');
   const report = await page.evaluate(async () => {
     const [atlasModule, iconsModule] = await Promise.all([
       import(new URL('./src/rendering/atlas.js', location.href).href),
@@ -128,4 +129,103 @@ test('audio factory is idempotent and disposes its graph and loop timer on stop'
   expect(result.clearedCount).toBeGreaterThan(0);
   expect(result.diagnostics.initialized).toBe(false);
   expect(result.diagnostics.timerActive).toBe(false);
+});
+
+
+test('renderer factory configures WebGL once, owns scene groups and resizes all cameras', async ({ page }) => {
+  await page.goto('/?test-api=1', { waitUntil: 'domcontentloaded' });
+  const result = await page.evaluate(async () => {
+    const { createRenderer } = await import(new URL('./src/rendering/scene.js', location.href).href);
+    const received = {};
+    class Scene {
+      constructor() { this.children = []; this.fog = null; }
+      add(...objects) { this.children.push(...objects); }
+    }
+    class Camera {
+      constructor(fov, aspect, near, far) {
+        this.fov=fov; this.aspect=aspect; this.near=near; this.far=far;
+        this.rotation={order:'XYZ'};
+        this.position={set:(x,y,z)=>{this.positionValue=[x,y,z];}};
+        this.updateProjectionMatrix=()=>{this.updated=(this.updated||0)+1;};
+      }
+    }
+    class Fog { constructor(color, near, far) { this.color=color; this.near=near; this.far=far; } }
+    class Light { constructor(color, intensity) { this.color=color; this.intensity=intensity; } }
+    class WebGLRenderer {
+      constructor(options) {
+        received.options=options;
+        this.domElement=options.canvas;
+        this.shadowMap={enabled:true};
+        this.capabilities={getMaxAnisotropy:()=>8};
+      }
+      setPixelRatio(value) { received.pixelRatio=value; }
+      setSize(width,height) {
+        this.domElement.width=width; this.domElement.height=height;
+        received.size=[width,height];
+      }
+      getContext() { return {isContextLost:()=>false}; }
+      dispose() { received.disposed=true; }
+    }
+    const THREE={
+      Scene, PerspectiveCamera:Camera, Fog,
+      AmbientLight:Light, DirectionalLight:Light, WebGLRenderer
+    };
+    const canvas=document.createElement('canvas');
+    const appElement={clientWidth:320,clientHeight:180};
+    const system=createRenderer({
+      THREE,canvas,appElement,deviceMemory:4,devicePixelRatio:2
+    });
+    const resized=system.resize();
+    const beforeDispose=system.diagnostics();
+    system.dispose();
+    return {
+      options:received.options,
+      pixelRatio:received.pixelRatio,
+      size:received.size,
+      resized,
+      cameraAspect:system.camera.aspect,
+      handAspect:system.handCam.aspect,
+      scenes:[system.scene,system.skyScene,system.handScene].map(scene=>scene.children.length),
+      cameraOrder:[system.camera.rotation.order,system.skyCamera.rotation.order],
+      fog:system.scene.fog && [system.scene.fog.near,system.scene.fog.far],
+      beforeDispose,
+      disposed:received.disposed,
+      shadowsEnabled:system.renderer.shadowMap.enabled
+    };
+  });
+
+  expect(result.options.antialias).toBe(false);
+  expect(result.options.preserveDrawingBuffer).toBe(false);
+  expect(result.pixelRatio).toBe(1.1);
+  expect(result.size).toEqual([320,180]);
+  expect(result.resized).toEqual({width:320,height:180});
+  expect(result.cameraAspect).toBeCloseTo(320/180);
+  expect(result.handAspect).toBeCloseTo(320/180);
+  expect(result.scenes).toEqual([3,0,0]);
+  expect(result.cameraOrder).toEqual(['YXZ','YXZ']);
+  expect(result.fog).toEqual([40,120]);
+  expect(result.beforeDispose.contextLost).toBe(false);
+  expect(result.disposed).toBe(true);
+  expect(result.shadowsEnabled).toBe(false);
+});
+
+test('WebGL context lost/restored events are handled without disabling the game loop', async ({ page }) => {
+  await page.goto('/?test-api=1', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.KubomirStartupAudit?.snapshot().ready === true);
+  const state = await page.evaluate(() => {
+    const canvas=document.getElementById('c');
+    const lost=new Event('webglcontextlost',{cancelable:true});
+    canvas.dispatchEvent(lost);
+    const recoveryShown=!!document.getElementById('runtimeRecovery');
+    const restored=new Event('webglcontextrestored');
+    canvas.dispatchEvent(restored);
+    return {
+      prevented:lost.defaultPrevented,
+      recoveryShown,
+      recoveryCleared:!document.getElementById('runtimeRecovery')
+    };
+  });
+  expect(state.prevented).toBe(true);
+  expect(state.recoveryShown).toBe(true);
+  expect(state.recoveryCleared).toBe(true);
 });
