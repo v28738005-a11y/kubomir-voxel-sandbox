@@ -46,8 +46,21 @@ kubomir/
 │   │   ├── state.js               # stable app/world/player/UI/entity state slices
 │   │   ├── extension-api.js       # V8/V9 compatibility installation boundary
 │   │   └── game.js                # core runtime (being split in later stages)
-│   ├── content/registries-expansion.js # V8 block/item/recipe/biome installer
-│   └── systems/adventure.js       # V9 RPG, stations, alchemy, dungeons and events
+│   ├── content/
+│   │   ├── core-registry.js        # stable base block/item/texture IDs
+│   │   ├── catalog.js              # shared content catalogues
+│   │   └── expansion/
+│   │       ├── index.js            # V8 expansion installer (legacy facade)
+│   │       ├── migrations.js       # append-only save item-ID migrations
+│   │       └── codex-ui.js          # in-game content atlas UI
+│   └── systems/adventure/
+│       ├── index.js                # V9 Adventure installer (legacy facade)
+│       ├── equipment.js            # enchantment and combat calculations
+│       ├── dungeons.js              # deterministic placement and 12 blueprints
+│       ├── dungeon-data.js          # stable dungeon archetype catalog
+│       ├── events.js                # world events and caravan visuals
+│       ├── exploration.js           # wildlife, taming and map discovery
+│       └── persistence.js           # Adventure snapshot and load migration
 ├── tests/
 │   ├── regression/                # автоматические проверки механик и совместимости
 │   ├── tools/                     # диагностические дампы и аудит структуры
@@ -59,14 +72,15 @@ kubomir/
 
 ### Игровые модули и порядок загрузки
 
-`index.html` загружает Three.js 0.160.0 как classic CDN script, затем одну локальную точку входа `<script type="module" src="./src/main.js">`. ESM bootstrap динамически импортирует V8 content installer, затем V9 Adventure installer и только после них — core runtime. Порядок проверяется Playwright smoke-тестом и статическим аудитом. Сборщик не нужен: браузер загружает модули напрямую с GitHub Pages или локального HTTP-сервера.
+`index.html` загружает Three.js 0.160.0 как classic CDN script, затем одну локальную точку входа `<script type="module" src="./src/main.js">`. ESM bootstrap динамически импортирует `content/expansion/index.js`, затем `systems/adventure/index.js` и только после них — core runtime. Порядок проверяется Playwright smoke-тестом и статическим аудитом. Сборщик не нужен: браузер загружает модули напрямую с GitHub Pages или локального HTTP-сервера.
 
 - `src/main.js` — composition root: создаёт состояние, импортирует расширения в строгом порядке и явно запускает runtime.
 - `src/core/state.js` — стабильные срезы состояния приложения, мира, игрока, UI и сущностей.
 - `src/core/extension-api.js` — контролируемая совместимая граница для существующих V8/V9 installers.
 - `src/core/game.js` — текущий core runtime: `World`, чанки, физика, рендер, измерения, боссы, жители, кровати и сохранения; будет разделён в следующих этапах.
-- `src/content/registries-expansion.js` — новые ID блоков и предметов, рецепты, биомы, текстурные данные и расширенная генерация.
-- `src/systems/adventure.js` — зачарования, зелья, рабочие станции, 12 комплексов, события мира, карта, бестиарий, фауна и репутация поселений.
+- `src/content/core-registry.js` — стабильные базовые ID блоков, предметов и текстур, извлечённые без перенумерации.
+- `src/content/catalog.js` и `src/content/expansion/` — каталоги, V8-регистрация, миграции ID сохранений и UI атласа.
+- `src/systems/adventure/index.js` — совместимый V9 installer; специализированная логика находится в `equipment.js`, `dungeons.js`, `events.js`, `exploration.js` и `persistence.js`.
 - `assets/styles/main.css` — стили игрового интерфейса.
 - `assets/reference/dungeon-concept-sheet.png` — визуальный концепт-лист двенадцати подземелий.
 - `docs/reports/` — машинно-читаемые результаты проверок; исходные тесты находятся отдельно в `tests/`.
@@ -232,7 +246,7 @@ node tests/run-all.cjs
 
 ## Обновление v9.0.0 — Живые приключения
 
-Подключён модуль `src/systems/adventure.js`: зачарования и зелья влияют на реальные расчёты; рабочие станции получают интерфейсы и расходуемые рецепты; добавлены карта, бестиарий, атлас биомов, приключенческие подземелья в четырёх измерениях, новые существа, мировые события и эндгейм-реликвии. Старые ID блоков и предметов не перенумеровывались.
+Подключён модуль `src/systems/adventure/index.js`: зачарования и зелья влияют на реальные расчёты; рабочие станции получают интерфейсы и расходуемые рецепты; добавлены карта, бестиарий, атлас биомов, приключенческие подземелья в четырёх измерениях, новые существа, мировые события и эндгейм-реликвии. Старые ID блоков и предметов не перенумеровывались.
 
 Подробности: [docs/UPDATE-9.0.md](docs/UPDATE-9.0.md).
 

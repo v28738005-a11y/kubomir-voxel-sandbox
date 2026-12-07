@@ -6,10 +6,10 @@ const assert = require('node:assert/strict');
 
 const root = path.resolve(__dirname, '../..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-const registry = fs.readFileSync(path.join(root, 'src/content/registries-expansion.js'), 'utf8');
-const adventure = fs.readFileSync(path.join(root, 'src/systems/adventure.js'), 'utf8');
+const registry = fs.readFileSync(path.join(root, 'src/content/catalog.js'), 'utf8');
+const adventure = fs.readFileSync(path.join(root, 'src/systems/adventure/index.js'), 'utf8');
 const sourceVersion = (html.match(/Кубомир v([0-9.]+)/) || [])[1] || null;
-const registryVersion = (registry.match(/const VERSION = '([0-9.]+)'/) || [])[1] || null;
+const registryVersion = (registry.match(/export const VERSION = '([0-9.]+)'/) || [])[1] || null;
 const adventureVersion = (adventure.match(/const VERSION = '([0-9.]+)'/) || [])[1] || null;
 const versionConsistent = !!sourceVersion && sourceVersion === registryVersion && sourceVersion === adventureVersion;
 const localReferences = [...html.matchAll(/(?:src|href)=["']([^"']+)["']/g)]
@@ -25,8 +25,18 @@ const requiredPaths = [
   'src/core/state.js',
   'src/core/extension-api.js',
   'src/core/game.js',
-  'src/content/registries-expansion.js',
-  'src/systems/adventure.js',
+  'src/content/core-registry.js',
+  'src/content/catalog.js',
+  'src/content/expansion/index.js',
+  'src/content/expansion/migrations.js',
+  'src/content/expansion/codex-ui.js',
+  'src/systems/adventure/index.js',
+  'src/systems/adventure/equipment.js',
+  'src/systems/adventure/dungeons.js',
+  'src/systems/adventure/dungeon-data.js',
+  'src/systems/adventure/events.js',
+  'src/systems/adventure/exploration.js',
+  'src/systems/adventure/persistence.js',
   'assets/styles/main.css',
   'assets/reference/dungeon-concept-sheet.png',
   'tests/regression',
@@ -93,6 +103,9 @@ for (const markdownFile of markdownFiles) {
 }
 
 const legacyFoldersRemoved = !fs.existsSync(path.join(root, 'js')) && !fs.existsSync(path.join(root, 'css'));
+const legacyMonolithsRemoved =
+  !fs.existsSync(path.join(root, 'src/content/registries-expansion.js')) &&
+  !fs.existsSync(path.join(root, 'src/systems/adventure.js'));
 const report = {
   project: 'Kubomir',
   sourceVersion,
@@ -112,6 +125,7 @@ const report = {
   correctModuleEntry,
   threeRemainsClassic,
   legacyFoldersRemoved,
+  legacyMonolithsRemoved,
   markdownFilesChecked: markdownFiles.length,
   brokenMarkdownLinks
 };
@@ -123,6 +137,7 @@ assert.equal(correctModuleEntry, true, 'The single local entrypoint must use typ
 assert.equal(threeRemainsClassic, true, 'Three.js 0.160.0 must remain a classic CDN script before the ESM entrypoint');
 assert.equal(versionConsistent, true, 'HTML, content registry and adventure modules must report the same release version');
 assert.equal(legacyFoldersRemoved, true, 'Old flat js/ and css/ folders must not remain');
+assert.equal(legacyMonolithsRemoved, true, 'V8 content and V9 Adventure monoliths must be replaced by feature modules');
 assert.deepEqual(brokenMarkdownLinks, [], 'All local Markdown links must resolve');
 
 const reportDir = path.join(root, 'docs/reports');
@@ -136,5 +151,6 @@ console.log('Project structure audit passed:', {
   expectedPaths: requiredPaths.length,
   markdownFiles: markdownFiles.length,
   markdownLinks: brokenMarkdownLinks.length,
-  legacyFoldersRemoved
+  legacyFoldersRemoved,
+  legacyMonolithsRemoved
 });

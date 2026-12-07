@@ -23,13 +23,13 @@ async function runBootstrap() {
   });
 
   // Preserve the dependency order explicitly: content, Adventure, then core.
-  await import('./content/registries-expansion.js');
+  await import('./content/expansion/index.js');
   coreState.modules.contentLoaded = true;
   if (!window.KubomirV8 || typeof window.KubomirV8.install !== 'function') {
     throw new Error('Kubomir V8 content module did not expose its installer');
   }
 
-  await import('./systems/adventure.js');
+  await import('./systems/adventure/index.js');
   coreState.modules.adventureLoaded = true;
   if (!window.KubomirV9 || typeof window.KubomirV9.install !== 'function') {
     throw new Error('Kubomir V9 Adventure module did not expose its installer');

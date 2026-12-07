@@ -1,59 +1,14 @@
-/* Kubomir v12.2 — Проверенные игровые механики и связи сохранений.
- * Adds runtime systems to the existing voxel engine without renumbering legacy IDs.
- * All data is local; v10 save data is stored alongside the existing world snapshot.
- */
-(function (global) {
-  'use strict';
+import { ENCHANTS, POTIONS, createAdventureEquipment } from './equipment.js';
+import { DUNGEON_ARCHETYPES, createAdventureDungeons } from './dungeons.js';
+import { createAdventureEvents } from './events.js';
+import { createAdventureExploration } from './exploration.js';
+import { createAdventurePersistence } from './persistence.js';
 
-  const VERSION = '12.5.0';
-  const ENCHANTS = [
-    { key: 'sharpness', name: 'Острота', group: 'weapon', max: 5, desc: 'Увеличивает урон оружия.' },
-    { key: 'sweeping', name: 'Разящий клинок', group: 'weapon', max: 3, desc: 'Усиливает широкий удар по соседним противникам.' },
-    { key: 'smite', name: 'Небесная кара', group: 'weapon', max: 5, desc: 'Наносит дополнительный урон нежити.' },
-    { key: 'knockback', name: 'Отдача', group: 'weapon', max: 2, desc: 'Усиливает отбрасывание противников.' },
-    { key: 'looting', name: 'Добыча', group: 'weapon', max: 3, desc: 'Увеличивает количество трофеев с мобов.' },
-    { key: 'piercing', name: 'Пронзание', group: 'bow', max: 4, desc: 'Позволяет стреле поражать нескольких противников подряд.' },
-    { key: 'quick_charge', name: 'Быстрая перезарядка', group: 'bow', max: 3, desc: 'Ускоряет натяжение лука.' },
-    { key: 'multishot', name: 'Многострельность', group: 'bow', max: 1, desc: 'Выпускает три стрелы веером за один выстрел.' },
-    { key: 'infinity', name: 'Бесконечность', group: 'bow', max: 1, desc: 'Не расходует стрелы, но требует хотя бы одну в инвентаре.' },
-    { key: 'unbreaking', name: 'Прочность', group: 'any', max: 3, desc: 'Снижает износ предмета.' },
-    { key: 'mending', name: 'Починка', group: 'any', max: 1, desc: 'Опыт восстанавливает прочность предмета в руке.' },
-    { key: 'curse_vanish', name: 'Проклятие утраты', group: 'any', max: 1, desc: 'Проклятая вещь исчезает после смерти.' },
-    { key: 'protection', name: 'Защита', group: 'armor', max: 4, desc: 'Уменьшает получаемый урон.' },
-    { key: 'projectile', name: 'Защита от снарядов', group: 'armor', max: 4, desc: 'Снижает урон от стрел и снарядов.' },
-    { key: 'blast', name: 'Защита от взрывов', group: 'armor', max: 4, desc: 'Снижает урон от взрывов.' },
-    { key: 'fire', name: 'Защита от огня', group: 'armor', max: 4, desc: 'Уменьшает урон от огня и лавы.' },
-    { key: 'feather', name: 'Защита от падения', group: 'armor', max: 4, desc: 'Снижает урон при падении.' },
-    { key: 'water', name: 'Дыхание под водой', group: 'armor', max: 3, desc: 'Позволяет дольше оставаться под водой.' },
-    { key: 'aqua', name: 'Родство с водой', group: 'armor', max: 1, desc: 'Ускоряет добычу под водой.' },
-    { key: 'soul_speed', name: 'Скорость души', group: 'armor', max: 3, desc: 'Ускоряет движение по песку и почве душ.' },
-    { key: 'swift_sneak', name: 'Лёгкость', group: 'armor', max: 4, desc: 'Снижает штраф скорости при приседании.' },
-    { key: 'thorns', name: 'Шипы', group: 'armor', max: 3, desc: 'Отражает часть полученного урона.' },
-    { key: 'curse_binding', name: 'Проклятие несъёмности', group: 'armor', max: 1, desc: 'Закрепляет предмет в слоте брони.' },
-    { key: 'efficiency', name: 'Эффективность', group: 'tool', max: 5, desc: 'Ускоряет добычу блоков.' },
-    { key: 'fortune', name: 'Удача', group: 'tool', max: 3, desc: 'Повышает шанс дополнительной добычи руды.' },
-    { key: 'silk_touch', name: 'Шёлковое касание', group: 'tool', max: 1, desc: 'Сохраняет целостные блоки при добыче.' },
-    { key: 'flame', name: 'Пламенные стрелы', group: 'bow', max: 1, desc: 'Поджигает цель при попадании стрелы.' },
-    { key: 'underwater', name: 'Подводная хватка', group: 'tool', max: 2, desc: 'Сохраняет скорость работы под водой.' },
-    { key: 'depth_stride', name: 'Шагомер', group: 'armor', max: 3, desc: 'Ускоряет перемещение в воде.' },
-    { key: 'echo', name: 'Эхо', group: 'tool', max: 2, desc: 'Повышает шанс найти редкую добычу в глубинах.' },
-    { key: 'vitality', name: 'Живучесть', group: 'armor', max: 3, desc: 'Повышает эффективность восстановления здоровья.' },
-    { key: 'crystal', name: 'Кристальный резонанс', group: 'any', max: 2, desc: 'Усиливает артефакты и защиту в измерениях.' }
-  ];
+const global = window;
 
-  const POTIONS = [
-    ['Лечение', 'heal', 0, 0], ['Сильное лечение', 'heal', 0, 0], ['Регенерация', 'regen', 75, 0],
-    ['Скорость', 'speed', 60, 0], ['Скорость II', 'speed', 35, 0], ['Сила', 'str', 60, 0],
-    ['Сила II', 'str', 35, 0], ['Ночное зрение', 'night', 120, 0], ['Огнестойкость', 'fire', 75, 0],
-    ['Подводное дыхание', 'water', 75, 0], ['Прыгучесть', 'jump', 60, 0], ['Прыгучесть II', 'jump', 35, 0],
-    ['Замедление', 'slow', 30, 0], ['Слабость', 'weakness', 45, 0], ['Отравление', 'poison', 24, 0],
-    ['Отравление II', 'poison', 14, 0], ['Невидимость', 'invis', 55, 0], ['Черепашья мощь', 'turtle', 35, 0],
-    ['Медленное падение', 'slowfall', 75, 0], ['Мастер шахт', 'haste', 60, 0], ['Сопротивление', 'resistance', 45, 0],
-    ['Эфирное зрение', 'ethereal', 90, 0], ['Кристальная защита', 'crystal', 60, 0], ['Пепельный шаг', 'ash', 60, 0],
-    ['Сила портала', 'portal', 50, 0], ['Исцеление Стража', 'heal', 0, 0], ['Ясность', 'clarity', 75, 0], ['Зелье опыта', 'xp', 0, 0]
-  ];
+const VERSION = '12.5.0';
 
-  const MOB_DEFS = {
+const MOB_DEFS = {
     ice_golem: { name: 'Ледяной голем', hp: 52, hw: .48, h: 2.1, spd: 1.5, hostile: true, dmg: 6, drops: [] },
     bog_witch: { name: 'Ведьма болот', hp: 32, hw: .3, h: 1.8, spd: 1.8, hostile: true, ranged: true, dmg: 4, drops: [] },
     cave_stalker: { name: 'Пещерный охотник', hp: 28, hw: .34, h: 1.2, spd: 3.5, hostile: true, dmg: 5, spider: true, drops: [] },
@@ -66,7 +21,7 @@
     snow_owl: { name: 'Снежная сова', hp: 10, hw: .32, h: .55, spd: 2.8, hostile: false, flying: true, drops: [] }
   };
 
-  const MOB_MODELS = {
+const MOB_MODELS = {
     ice_golem: { parts: [[.8,1.0,.6,0,1.0,0,0x9eddeb],[.62,.6,.62,0,1.78,0,0xd9f7ff],[.18,.14,.04,-.16,1.82,.32,0x225d76],[.18,.14,.04,.16,1.82,.32,0x225d76],[.24,.09,.04,0,1.62,.34,0x4c9bb0]], legs: [[.25,.65,.25,-.22,.65,0,0x6daec7,0],[.25,.65,.25,.22,.65,0,0x6daec7,1]], arms: [[.22,.8,.22,-.58,1.45,0,0x9eddeb,0,-.25],[.22,.8,.22,.58,1.45,0,0x9eddeb,1,.25]] },
     bog_witch: { parts: [[.48,.8,.3,0,1.12,0,0x52643a],[.48,.48,.48,0,1.78,0,0x6d8150],[.3,.12,.28,0,2.05,0,0x3b4b2f],[.09,.08,.03,-.12,1.8,.25,0x1c2516],[.09,.08,.03,.12,1.8,.25,0x1c2516]], legs: [[.18,.7,.18,-.13,.7,0,0x40372c,0],[.18,.7,.18,.13,.7,0,0x40372c,1]], arms: [[.14,.6,.14,-.36,1.42,0,0x52643a,0,-.7],[.14,.6,.14,.36,1.42,0,0x52643a,1,-.7]] },
     cave_stalker: { parts: [[.56,.42,.82,0,.62,0,0x29333a],[.42,.38,.42,0,.9,.52,0x3b4851],[.12,.08,.03,-.13,.98,.72,0xb8e7ed],[.12,.08,.03,.13,.98,.72,0xb8e7ed]], legs: [[.13,.42,.13,-.2,.35,.24,0x172027,0],[.13,.42,.13,.2,.35,.24,0x172027,1],[.13,.42,.13,-.2,.35,-.24,0x172027,1],[.13,.42,.13,.2,.35,-.24,0x172027,0]] },
@@ -81,22 +36,8 @@
 
   // Twelve authored dungeon blueprints from the v11 concept sheet. Three are
   // available in each dimension; every new world can discover all twelve.
-  const DUNGEON_ARCHETYPES = [
-    { key:'skull_crypt', name:'Древний склеп', dimension:'overworld', summary:'Костяные ниши, саркофаги и центральная усыпальница.', guardians:['skeleton','cave_stalker','stone_titan'], radius:16 },
-    { key:'lost_library', name:'Затерянная библиотека', dimension:'overworld', summary:'Архивные ряды, верхние галереи и магический читальный зал.', guardians:['bog_witch','skeleton','stone_titan'], radius:16 },
-    { key:'buried_labyrinth', name:'Подземный лабиринт', dimension:'overworld', summary:'Разветвлённые каменные коридоры с ложными проходами и тайниками.', guardians:['cave_stalker','cave_stalker','stone_titan'], radius:18 },
-    { key:'magma_foundry', name:'Огненная кузница', dimension:'nether', summary:'Лавовые каналы, четыре мостика и раскалённый центральный пресс.', guardians:['ash_beast','magma_cube','stone_titan'], radius:17 },
-    { key:'piglin_barracks', name:'Казармы пиглинов', dimension:'nether', summary:'Укреплённый двор, сторожевые башни и боевые казармы.', guardians:['piglin','wither_skeleton','stone_titan'], radius:17 },
-    { key:'soul_temple', name:'Храм душ', dimension:'nether', summary:'Высокий неф, погребальные камеры и алтарь душ.', guardians:['wither_skeleton','ash_beast','stone_titan'], radius:16 },
-    { key:'void_observatory', name:'Обсерватория пустоты', dimension:'end', summary:'Астрономический телескоп на островной платформе с радиальными мостами.', guardians:['enderman','crystal_guard','stone_titan'], radius:18 },
-    { key:'dragon_citadel', name:'Цитадель дракона', dimension:'end', summary:'Крепость с четырьмя башнями, зубцами и тронной площадкой.', guardians:['enderman','crystal_guard','stone_titan'], radius:18 },
-    { key:'abyss_bridges', name:'Мосты бездны', dimension:'end', summary:'Раздельные острова, узкие переходы и сокровищницы над пустотой.', guardians:['cave_stalker','enderman','stone_titan'], radius:18 },
-    { key:'sky_temple', name:'Небесный храм', dimension:'aether', summary:'Светлый храм на террасах с парадной лестницей и четырьмя колоннами.', guardians:['crystal_guard','aether_wisp','stone_titan'], radius:17 },
-    { key:'crystal_garden', name:'Сад кристаллов', dimension:'aether', summary:'Круглые клумбы, кристальные рощи и извилистые дорожки.', guardians:['crystal_guard','aether_wisp','stone_titan'], radius:17 },
-    { key:'wind_tower', name:'Башня ветров', dimension:'aether', summary:'Высокая башня с несколькими этажами, кольцевыми галереями и винтовым подъёмом.', guardians:['ice_golem','aether_wisp','stone_titan'], radius:16 }
-  ];
 
-  function install(api) {
+export function installAdventure(api) {
     if (!api || !api.items || !api.MOBS || !api.MODEL || !api.getPlayer) throw new Error('Kubomir v9 core adapter missing');
     const content = api.content || (global.KubomirV8 && global.KubomirV8.content) || {};
     const state = {
@@ -185,6 +126,8 @@
     const crystalId = dropMaterial('Кристалл Эфира', IDs.relic);
     const silverId = dropMaterial('Серебряный слиток', api.IT.IRON);
     const ashId = dropMaterial('Порошок душ', api.IT.BLAZE_POWDER);
+    const dungeonSystem = createAdventureDungeons({ api, state, dimension, player, world, content, IDs, crystalId });
+    const { noteDimensionVisit, dungeonKey, dungeonsInDimension, chooseDungeonSite, buildDungeon, spawnDungeonGuardians, ensureDungeon } = dungeonSystem;
     if (Array.isArray(api.RECIPES) && api.shaped) {
       api.shaped(['MCM','RNR','MCM'], { M: IDs.meteor, C: crystalId, R: IDs.relic, N: api.IT.NETHERITE_INGOT }, IDs.relicBlade, 1);
       api.shaped([' M ','MCM',' M '], { M: IDs.meteor, C: crystalId }, IDs.core, 1);
@@ -305,6 +248,9 @@
       if(off&&offMeta&&offMeta.shield)out.push(off);
       return out;
     }
+    const equipmentSystem = createAdventureEquipment({ api, state, IDs, content, player, defensiveStacks, give });
+    const { modifyAttackDamage, modifyBlockDrops, getKnockbackMultiplier, applySweeping, canConsumeArrow, getArrowCount, getArrowDamage, isFlamingArrow, modifyMoveSpeed, modifyBreakTime, durabilityChance, armorReduction, modifyIncomingDamage, onMobKilled } = equipmentSystem;
+
     function canEnchant(meta, en) {
       if (!meta || !en) return false;
       if (en.group === 'any') return !!(meta.tool || meta.armor !== undefined || meta.shield || meta.bow);
@@ -696,507 +642,6 @@
       api.showMsg('Эффект: ' + it.name + (fx === 'heal' || fx === 'xp' ? ' · мгновенно' : ' · ' + (duration | 0) + 'с')); api.unlockAchievement('potion');
       return true;
     }
-    function modifyAttackDamage(damage, stack, targetType) {
-      const e = stack && stack.ench || {}, p = player();
-      let d = damage;
-      if (e.sharpness) d *= 1 + .08 * e.sharpness;
-      if (e.smite && ['zombie','skeleton','wither_skeleton','drowned','nether_warden','bog_witch'].includes(targetType)) d *= 1 + .12 * e.smite;
-      if (e.crystal) d *= 1 + .05 * e.crystal;
-      if (p.effects.weakness > 0) d *= .65;
-      return Math.max(1, Math.round(d));
-    }
-    function modifyBlockDrops(blockId, drops, stack) {
-      const e = stack && stack.ench || {}, out = Array.isArray(drops) ? drops.map(d => d.slice()) : [];
-      if (e.silk_touch && api.isBlockItem && api.isBlockItem(blockId)) return [[blockId, 1]];
-      const name = String((api.defs[blockId] && api.defs[blockId].name) || '').toLowerCase();
-      const ore = /уголь|желез|золот|медн|алмаз|лазур|редстоун|изумруд|кварц|мифрил|серебр|руд/.test(name);
-      if (ore && e.fortune) out.forEach(d => { if (Number.isFinite(d[1])) d[1] = Math.max(1, d[1] + Math.floor(Math.random() * (e.fortune + 1))); });
-      if (e.echo && player().y < 28 && Math.random() < .035 * e.echo) out.push([IDs.relic, 1]);
-      return out;
-    }
-    function getKnockbackMultiplier(stack) { return 1 + .45 * (stack && stack.ench && stack.ench.knockback || 0); }
-    function applySweeping(primary, baseDamage) {
-      const stack = api.getHeldStack && api.getHeldStack(), level = stack && stack.ench && stack.ench.sweeping || 0;
-      if (!level) return;
-      const p = player(), radius = 2.25 + .25 * level, damage = Math.max(1, Math.round(baseDamage * (.22 + .12 * level)));
-      (api.mobs || []).slice().forEach(m => { if (m !== primary && m.hp > 0 && Math.hypot(m.x-primary.x,m.z-primary.z) <= radius && api.damageMob) api.damageMob(m,damage,p.x,p.z); });
-    }
-    function canConsumeArrow(stack) { return !(stack && stack.ench && stack.ench.infinity); }
-    function getArrowCount(stack) { return stack && stack.ench && stack.ench.multishot ? 3 : 1; }
-    function getArrowDamage(power, stack) { return Math.round(2 + power * 6); }
-    function isFlamingArrow(stack) { return !!(stack && stack.ench && stack.ench.flame); }
-    function modifyMoveSpeed(speed, shift, wet, groundBlock) {
-      let mult = 1;
-      defensiveStacks().forEach(a => {
-        const e = a && a.ench || {};
-        if (wet && e.depth_stride) mult *= 1 + .08 * e.depth_stride;
-        if (shift && e.swift_sneak) mult *= 1 + .06 * e.swift_sneak;
-        if ((groundBlock === api.ID.SOUL_SAND || groundBlock === (content.blockIds && content.blockIds.SOUL_SOIL)) && e.soul_speed) mult *= 1 + .14 * e.soul_speed;
-      });
-      return speed * Math.min(1.85, mult);
-    }
-    function modifyBreakTime(seconds, stack) {
-      const e = stack && stack.ench || {}, p = player();
-      let k = 1 + (e.efficiency || 0) * .22 + (e.haste > 0 ? .25 * e.haste : 0);
-      if (e.underwater && api.inWater(p.x,p.y+.4,p.z)) k *= 1 + .14 * e.underwater;
-      if (e.aqua && api.inWater(player().x,player().y+.4,player().z)) k *= 1.6;
-      if (p.effects.haste > 0) k *= 1.35;
-      if (p.effects.slow > 0) k *= .72;
-      return seconds / Math.max(.2, k);
-    }
-    function durabilityChance(stack) {
-      const level = stack && stack.ench && stack.ench.unbreaking || 0;
-      return Math.random() < 1 / (level + 1);
-    }
-    function armorReduction(stack) {
-      const e = stack && stack.ench || {};
-      // General protection and crystal resonance only. Fire/thorns are contextual effects.
-      return (e.protection || 0) * .035 + (e.crystal || 0) * .025;
-    }
-    function modifyIncomingDamage(dmg, why, fx, fz) {
-      const p = player(), arm = defensiveStacks(), reason = String(why || '');
-      const isFall = /паден|разбил/i.test(reason);
-      const isFire = /лав|огнен|сожж|сгор|плам|горени/i.test(reason);
-      if (isFall && p.effects.slowfall > 0) return 0;
-      if (isFire && p.effects.fire > 0) return 0;
-      let reduction = p.effects.resistance > 0 ? .25 : 0;
-      if (p.effects.turtle > 0) reduction += .3;
-      if (p.effects.crystal > 0) reduction += .2;
-      arm.forEach(s => { if (s) reduction += armorReduction(s); });
-      if (isFall) arm.forEach(s => { const e = s && s.ench || {}; if (e.feather) reduction += .06 * e.feather; });
-      if (/стрел|снаряд/i.test(reason)) arm.forEach(s => { const e=s&&s.ench||{}; if(e.projectile) reduction += .055*e.projectile; });
-      if (/взрыв|крипер|тнт/i.test(reason)) arm.forEach(s => { const e=s&&s.ench||{}; if(e.blast) reduction += .055*e.blast; });
-      if (isFire) arm.forEach(s => { const e=s&&s.ench||{}; if(e.fire) reduction += .045*e.fire; });
-      // Thorns reflects damage to a nearby attacker; it never reduces incoming damage.
-      const thorns = arm.reduce((n, a) => n + (a && a.ench && a.ench.thorns || 0), 0);
-      if (thorns > 0 && Number.isFinite(fx) && Number.isFinite(fz) && api.damageMob) {
-        const attacker = (api.mobs || []).filter(m => m && m.hp > 0 && Math.hypot(m.x-fx,m.z-fz) < 3.4).sort((a,b)=>Math.hypot(a.x-fx,a.z-fz)-Math.hypot(b.x-fx,b.z-fz))[0];
-        if (attacker) api.damageMob(attacker, Math.max(1, Math.floor(thorns * 1.5)), p.x, p.z);
-      }
-      return Math.max(0, dmg * (1 - Math.min(.82, reduction)));
-    }
-    function onMobKilled(m) {
-      if (!m || !m.type) return;
-      state.kills[m.type] = (state.kills[m.type] || 0) + 1; state.discovered[m.type] = true;
-      const mobDef = api.MOBS[m.type];
-      const survival = !api.isSurvival || api.isSurvival();
-      if (survival && mobDef && mobDef.hostile && Array.isArray(api.villagers)) {
-        const nearby=api.villagers.filter(v=>v&&Math.hypot(v.x-m.x,v.z-m.z)<42).sort((a,b)=>Math.hypot(a.x-m.x,a.z-m.z)-Math.hypot(b.x-m.x,b.z-m.z))[0];
-        if(nearby){const key=String(nearby.key||'unknown').split(':')[0],before=state.villageReputationById[key]||0;const repGain=state.research.diplomat?3:1;state.villageReputationById[key]=Math.min(100,before+repGain);state.villageReputation=Math.min(100,state.villageReputation+repGain);if(state.villageReputationById[key]>before&&state.villageReputationById[key]%5===0)api.showMsg('Репутация поселения: '+state.villageReputationById[key]+'/100');}
-      }
-      if (m.type === 'stone_titan') {
-        if (survival) { state.relics += 3; give(IDs.relic, 3); }
-        const candidate=m.dungeonKey&&state.dungeons[m.dungeonKey];
-        if(survival&&candidate&&!candidate.cleared&&candidate.guardsSpawned&&candidate.site){
-          candidate.cleared=true;candidate.clearedAt=Date.now();
-          api.showMsg('Подземелье очищено: '+(candidate.name||'Древнее хранилище'));
-          api.questProgress('dungeon_trial', 1);
-        }
-      }
-      if (survival && (m.type === 'cave_stalker' || m.type === 'ice_golem' || m.type === 'ash_beast' || m.type === 'crystal_guard')) {
-        if (Math.random() < .42) { give(IDs.relic, 1); state.relics++; api.questProgress('relic_hunt', 1); }
-      }
-      if (state.kills[m.type] === 1) api.showMsg('Новая запись в бестиарии: ' + ((mobDef && mobDef.name) || m.type));
-      if (api.getQuestState().master_explorer && api.getQuestState().master_explorer.s === 'active') {
-        const count = ['overworld','nether','end','aether'].filter(k => state.discovered['dimension_' + k]).length;
-        api.questSetProgress('master_explorer', count);
-      }
-    }
-    function noteDimensionVisit() {
-      state.discovered['dimension_' + dimension()] = true;
-      if (api.getQuestState().master_explorer && api.getQuestState().master_explorer.s === 'active') {
-        const count = ['overworld','nether','end','aether'].filter(k => state.discovered['dimension_' + k]).length;
-        api.questSetProgress('master_explorer', count);
-      }
-    }
-
-    function dungeonKey(dim, archetype) { return dim + ':' + archetype.key; }
-    function dungeonsInDimension(dim) {
-      return Object.keys(state.dungeons).filter(k => k === dim || k.startsWith(dim + ':')).map(k => ({ key:k, data:state.dungeons[k] })).filter(x => x.data && x.data.site);
-    }
-    function chooseDungeonSite(w, archetype, slot) {
-      const dim = w.dimension, sp = api.getSpawn();
-      const seed = api.getSeed() | 0;
-      const salts = { overworld:13, nether:37, end:61, aether:89 };
-      const slotDistance = dim === 'end' || dim === 'aether' ? 150 + slot * 190 : 105 + slot * 205;
-      let best = null, bestScore = Infinity;
-      const angleSeed = ((seed % 997) * .001) + slot * 1.61803398875 + (salts[dim] || 0) * .013;
-      const maxY = (api.H || 192) - (archetype.radius || 16) - 8;
-      for (let i = 0; i < 420; i++) {
-        const a = i * 2.399963229728653 + angleSeed;
-        const r = slotDistance + (i % 29) * 2.35;
-        const x = Math.round((sp.x || 0) + Math.cos(a) * r + (salts[dim] || 0) * .17);
-        const z = Math.round((sp.z || 0) + Math.sin(a) * r - (salts[dim] || 0) * .13);
-        const col = w.column(x, z);
-        if (!col || col.h < 4 || col.h > maxY) continue;
-        if ((dim === 'end' || dim === 'aether') && !col.island) continue;
-        if (dim === 'overworld' && col.h < api.SEA + 1) continue;
-        if (dim === 'nether' && col.h < 45) continue;
-        const score = Math.abs(r - (slotDistance + 27)) + (col.h < 48 ? 14 : 0);
-        if (score < bestScore) {
-          bestScore = score;
-          const vh = (Math.imul(x|0,374761393) ^ Math.imul(z|0,668265263) ^ seed ^ Math.imul(slot+1,2246822519)) >>> 0;
-          best = { x, z, y:Math.floor(col.h)+1, variant:DUNGEON_ARCHETYPES.indexOf(archetype), seed:vh };
-        }
-        if (best && i > 160) break;
-      }
-      if (best) return best;
-      const fallbackX = Math.floor(sp.x || 0) + Math.round(Math.cos(angleSeed) * slotDistance);
-      const fallbackZ = Math.floor(sp.z || 0) + Math.round(Math.sin(angleSeed) * slotDistance);
-      const fallbackCol = w.column(fallbackX, fallbackZ) || { h: dim === 'aether' ? 100 : 64 };
-      const fallbackSeed = (Math.imul(fallbackX,374761393)^Math.imul(fallbackZ,668265263)^seed^Math.imul(slot+1,2246822519))>>>0;
-      return { x:fallbackX, z:fallbackZ, y:Math.min(maxY,Math.floor(fallbackCol.h)+1), variant:DUNGEON_ARCHETYPES.indexOf(archetype), seed:fallbackSeed };
-    }
-    function dungeonPalette(dim) {
-      const b = content.blockIds || {};
-      const valid = (...ids) => ids.find(id => Number.isInteger(id) && api.defs[id]) || api.ID.STONE;
-      if (dim === 'nether') return {
-        floor:valid(b.BLACKSTONE_BRICKS,api.ID.NETHER_BRICK), wall:valid(b.BLACKSTONE_BRICKS,api.ID.BLACKSTONE), accent:valid(b.GILDED_BLACKSTONE,api.ID.GOLDB), light:valid(b.SOUL_FIRE_BLOCK,api.ID.SHROOMLIGHT),
-        hazard:valid(b.MAGMA_BLOCK_V8,api.ID.BASALT), trim:valid(b.BONE_BLOCK,api.ID.QUARTZ_BLOCK), crystal:valid(b.CRYING_OBSIDIAN,api.ID.OBSIDIAN)
-      };
-      if (dim === 'end') return {
-        floor:valid(b.END_STONE_BRICKS,api.ID.END_STONE), wall:valid(b.PURPUR_BLOCK_V8,api.ID.END_STONE), accent:valid(b.PURPUR_PILLAR,api.ID.END_STONE), light:valid(b.END_ROD_BLOCK,api.ID.GLOW),
-        hazard:valid(b.CRYING_OBSIDIAN,api.ID.OBSIDIAN), trim:valid(b.END_CITY_BRICKS,api.ID.PURPUR_BLOCK_V8), crystal:valid(b.END_CRYSTAL_BLOCK,api.ID.CRYSTAL)
-      };
-      if (dim === 'aether') return {
-        floor:valid(b.AETHER_BRICKS,api.ID.QUARTZ_BLOCK), wall:valid(b.QUARTZ_BRICKS,b.CALCITE_BRICKS,api.ID.QUARTZ_BLOCK), accent:valid(b.CRYSTAL_BLOCK,api.ID.CRYSTAL), light:valid(b.GLOWING_CRYSTAL,api.ID.CRYSTAL),
-        hazard:valid(b.PURPLE_CONCRETE,b.AMETHYST_BLOCK,api.ID.CRYSTAL), trim:valid(b.AETHER_PILLAR,api.ID.QUARTZ_BLOCK), crystal:valid(b.CRYSTAL_BLOCK,api.ID.CRYSTAL)
-      };
-      return {
-        floor:valid(b.POLISHED_DEEPSLATE,api.ID.STONEBR), wall:valid(b.DEEPSLATE_BRICKS,api.ID.COBBLE), accent:valid(b.CHISELED_DEEPSLATE,api.ID.IRONB), light:valid(api.ID.GLOW),
-        hazard:valid(b.MAGMA_BLOCK_V8,api.ID.TNT,api.ID.COBBLE), trim:valid(b.BONE_BLOCK,api.ID.QUARTZ_BLOCK), crystal:valid(b.AMETHYST_BLOCK,api.ID.CRYSTAL)
-      };
-    }
-    function buildDungeon(w, site) {
-      const x0 = site.x, z0 = site.z, y0 = site.y;
-      const variant = ((site.variant|0) % DUNGEON_ARCHETYPES.length + DUNGEON_ARCHETYPES.length) % DUNGEON_ARCHETYPES.length;
-      const arch = DUNGEON_ARCHETYPES[variant], p = dungeonPalette(w.dimension), radius = arch.radius || 17;
-      const minCx = (x0-radius-1)>>4, maxCx = (x0+radius+1)>>4, minCz = (z0-radius-1)>>4, maxCz = (z0+radius+1)>>4;
-      for (let cz=minCz;cz<=maxCz;cz++) for (let cx=minCx;cx<=maxCx;cx++) if (!w.chunks.has(api.chunkKey(cx,cz))) w.genChunk(cx,cz);
-      const put = (x,y,z,id) => { if (Number.isInteger(id) && y0+y >= 0 && y0+y < (api.H || 192)) w.setBlock(x0+x,y0+y,z0+z,id); };
-      const clearBox = (rx,rz,h=7) => { for(let x=-rx;x<=rx;x++)for(let z=-rz;z<=rz;z++)for(let y=0;y<h;y++)put(x,y,z,api.ID.AIR); };
-      const floorRect = (rx,rz,id=p.floor,y=-1) => { for(let x=-rx;x<=rx;x++)for(let z=-rz;z<=rz;z++)put(x,y,z,((x+z)&3)===0?p.trim:id); };
-      const disc = (r,id=p.floor,y=-1) => { for(let x=-r;x<=r;x++)for(let z=-r;z<=r;z++)if(x*x+z*z<=r*r)put(x,y,z,Math.abs(x+z)%7===0?p.trim:id); };
-      const wallX = (z,x1,x2,h,id=p.wall,y=0) => { for(let x=x1;x<=x2;x++)for(let yy=0;yy<h;yy++)put(x,y+yy,z,id); };
-      const wallZ = (x,z1,z2,h,id=p.wall,y=0) => { for(let z=z1;z<=z2;z++)for(let yy=0;yy<h;yy++)put(x,y+yy,z,id); };
-      const pillar = (x,z,h,id=p.accent,cap=p.light) => { for(let y=0;y<h;y++)put(x,y,z,id); if(cap!==null)put(x,h,z,cap); };
-      const lineX = (z,x1,x2,y,id=p.floor) => { for(let x=x1;x<=x2;x++)put(x,y,z,id); };
-      const lineZ = (x,z1,z2,y,id=p.floor) => { for(let z=z1;z<=z2;z++)put(x,y,z,id); };
-      const stairsZ = (x,zStart,count,yStart,step=1,idBase=api.ID.STAIRC) => { for(let i=0;i<count;i++){const id=Number.isInteger(idBase)?idBase+(i%4):p.accent;put(x,yStart+i*step,zStart-i, id);put(x,yStart+i*step+1,zStart-i,p.trim);} };
-      const chestPositions = [];
-      // Every blueprint has its own massing and navigational silhouette; the shared entrance is built last.
-
-      if(variant===0){ // Ancient skull crypt
-        clearBox(12,11,7); floorRect(12,10); wallX(-10,-12,12,5); wallX(10,-12,12,5); wallZ(-12,-10,10,5); wallZ(12,-10,10,5);
-        wallX(10,-1,1,3,api.ID.AIR); // keep the north portal side open
-        for(const x of [-9,-5,5,9])for(const z of [-7,7])pillar(x,z,4,p.trim,p.light);
-        for(const z of [-6,-2,2,6]){wallZ(-10,z,z+1,3,p.wall);wallZ(10,z,z+1,3,p.wall);put(-9,1,z,p.accent);put(9,1,z,p.accent);}
-        for(const x of [-8,8]){put(x,0,-1,p.trim);put(x,1,-1,p.accent);put(x,2,-1,p.light);}
-        for(let x=-3;x<=3;x++)put(x,0,-2,p.trim);for(let y=1;y<=3;y++)put(0,y,-2,p.accent);put(0,4,-2,p.light);
-        for(const x of [-7,7])for(const z of [-5,0,5]){put(x,0,z,p.trim);put(x,1,z,p.wall);put(x,2,z,p.light);}
-        // broken grave stones and a shallow hazard line in front of the tomb
-        for(const x of [-4,-2,2,4]){put(x,0,5,p.hazard);put(x,1,5,api.ID.AIR);put(x,0,7,p.trim);}
-        chestPositions.push([-8,0,-8],[8,0,-8],[0,0,6]);
-      } else if(variant===1){ // Lost arcane library
-        clearBox(13,10,9);floorRect(13,10);wallX(-10,-13,13,6);wallX(10,-13,13,6);wallZ(-13,-10,10,6);wallZ(13,-10,10,6);
-        for(const x of [-10,-7,-4,4,7,10])for(let z=-8;z<=8;z+=2)for(let y=0;y<4;y++)put(x,y,z,p.trim);
-        // book stacks and overhead galleries
-        for(const x of [-11,-8,8,11]){lineZ(x,-7,7,3,p.floor);for(let z=-7;z<=7;z+=4)put(x,4,z,p.light);}
-        for(const z of [-7,7]){lineX(z,-11,11,4,p.trim);for(const x of [-11,11])pillar(x,z,5,p.accent,p.light);}
-        for(let x=-3;x<=3;x++)for(let z=-2;z<=2;z++)if(Math.abs(x)+Math.abs(z)<5)put(x,0,z,p.accent);
-        pillar(0,0,4,p.crystal,p.light);lineX(0,-5,5,4,p.trim);
-        for(const x of [-12,12])for(let y=1;y<=5;y++)put(x,y,0,p.light);
-        chestPositions.push([-11,0,0],[11,0,0],[0,0,-8]);
-      } else if(variant===2){ // Buried labyrinth
-        clearBox(15,15,6);floorRect(15,15);wallX(-14,-15,15,4);wallX(14,-15,15,4);wallZ(-15,-14,14,4);wallZ(15,-14,14,4);
-        // Alternating masonry baffles create a readable maze with an intentional route to the core.
-        const baffles=[[-10,-14,14,-10],[-6,-14,9,10],[-2,-10,14,-5],[2,-14,8,10],[6,-10,14,-3],[10,-14,8,10]];
-        baffles.forEach(([x,z1,z2,gap])=>{for(let z=z1;z<=z2;z++)if(Math.abs(z-gap)>1)for(let y=0;y<3;y++)put(x,y,z,p.wall);});
-        for(const z of [-11,-5,1,7]){wallX(z,-14,14,2,p.wall);const gap=(z*3)%11;for(let dx=-1;dx<=1;dx++)for(let y=0;y<2;y++)put(gap+dx,y,z,api.ID.AIR);}
-        for(const x of [-12,12])for(const z of [-12,12])pillar(x,z,4,p.accent,p.light);
-        for(let x=-2;x<=2;x++)for(let z=-2;z<=2;z++)put(x,0,z,p.trim);
-        pillar(0,0,3,p.crystal,p.light);
-        // dead-end reward alcoves
-        for(const [x,z] of [[-12,-8],[12,-8],[-12,9],[12,9]]){put(x,0,z,p.accent);put(x,1,z,p.light);}
-        chestPositions.push([-12,0,-8],[12,0,-8],[0,0,12]);
-      } else if(variant===3){ // Magma foundry
-        clearBox(14,14,8);floorRect(14,14);wallX(-13,-14,14,6);wallX(13,-14,14,6);wallZ(-14,-13,13,6);wallZ(14,-13,13,6);
-        // Magma moat and four narrow crossings to the central press.
-        for(let x=-8;x<=8;x++)for(let z=-8;z<=8;z++)if(Math.max(Math.abs(x),Math.abs(z))===7)put(x,-1,z,p.hazard);
-        for(let k=-7;k<=7;k++){put(k,0,0,p.floor);put(0,0,k,p.floor);}
-        for(const [x,z] of [[-7,-7],[7,-7],[-7,7],[7,7]])pillar(x,z,5,p.trim,p.light);
-        for(const [x,z] of [[-10,-10],[10,-10],[-10,10],[10,10]]){pillar(x,z,4,p.accent,p.light);put(x,0,z,p.hazard);}
-        for(let x=-3;x<=3;x++)for(let z=-3;z<=3;z++)put(x,0,z,p.accent);
-        for(let y=1;y<=4;y++)put(0,y,0,p.light);for(const x of [-4,4])for(const z of [-4,4])pillar(x,z,3,p.wall,p.light);
-        // four forge vents
-        for(const [x,z] of [[-5,0],[5,0],[0,-5],[0,5]]){put(x,0,z,p.hazard);put(x,1,z,p.light);}
-        chestPositions.push([-10,0,-10],[10,0,-10],[0,0,-5]);
-      } else if(variant===4){ // Piglin barracks
-        clearBox(15,14,8);floorRect(15,14);wallX(-13,-15,15,5);wallX(13,-15,15,5);wallZ(-15,-13,13,5);wallZ(15,-13,13,5);
-        for(const x of [-12,12])for(const z of [-10,10]){pillar(x,z,8,p.trim,p.light);for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++)if(Math.abs(dx)===2||Math.abs(dz)===2)put(x+dx,7,z+dz,p.accent);}
-        // Two barrack wings flank a protected training yard.
-        for(const cx of [-8,8]){for(let x=cx-3;x<=cx+3;x++){wallX(-8,x,x,4,p.wall);wallX(-2,x,x,4,p.wall);}wallZ(cx-3,-8,-2,4,p.wall);wallZ(cx+3,-8,-2,4,p.wall);lineX(-8,cx-2,cx+2,4,p.trim);lineX(-2,cx-2,cx+2,4,p.trim);put(cx,0,-5,p.accent);}
-        for(const x of [-4,4])for(const z of [-5,5]){pillar(x,z,4,p.accent,p.light);put(x,0,z,p.hazard);}
-        for(const x of [-2,0,2]){put(x,0,0,p.trim);put(x,1,0,p.wall);put(x,2,0,p.accent);}
-        lineX(8,-4,4,0,p.trim);for(let x=-4;x<=4;x+=2)put(x,1,8,p.light);
-        chestPositions.push([-9,0,-5],[9,0,-5],[0,0,10]);
-      } else if(variant===5){ // Temple of souls
-        clearBox(13,12,10);floorRect(13,11);wallX(-11,-13,13,8);wallX(11,-13,13,8);wallZ(-13,-11,11,8);wallZ(13,-11,11,8);
-        for(const x of [-9,-5,5,9])for(const z of [-8,8])pillar(x,z,7,p.trim,p.light);
-        for(const z of [-6,0,6])for(const x of [-10,10]){put(x,0,z,p.hazard);pillar(x,z,3,p.accent,p.light);}
-        // twin burial chambers and a long central nave
-        for(const x of [-8,8]){wallZ(x,-8,8,3,p.wall);for(const z of [-6,-2,2,6]){put(x+(x<0?1:-1),0,z,p.trim);put(x+(x<0?1:-1),1,z,p.light);}}
-        for(let z=-8;z<=8;z+=2)put(0,0,z,p.trim);
-        for(let x=-3;x<=3;x++)for(let z=-2;z<=2;z++)put(x,0,z,p.accent);
-        pillar(0,-2,5,p.crystal,p.light);
-        for(const x of [-4,4])for(let z=-7;z<=7;z+=7)put(x,0,z,p.hazard);
-        chestPositions.push([-10,0,-7],[10,0,-7],[0,0,7]);
-      } else if(variant===6){ // Void observatory
-        clearBox(16,16,9);disc(14);for(let x=-15;x<=15;x++)for(let z=-15;z<=15;z++)if(x*x+z*z>14*14&&x*x+z*z<=16*16)put(x,0,z,p.accent);
-        // radial bridges to four isolated viewing platforms
-        for(let k=-15;k<=15;k++){if(Math.abs(k)>3){put(k,0,0,p.floor);put(0,0,k,p.floor);}}
-        for(const [x,z] of [[-13,0],[13,0],[0,-13],[0,13]]){disc(3,p.floor,-1);for(let xx=-3;xx<=3;xx++)for(let zz=-3;zz<=3;zz++)if(xx*xx+zz*zz<=9)put(x+xx,0,z+zz,p.floor);pillar(x,z,4,p.accent,p.light);}
-        for(let r=4;r<=9;r+=2)for(let a=0;a<24;a++){const ang=a*Math.PI/12;put(Math.round(Math.cos(ang)*r),0,Math.round(Math.sin(ang)*r),p.trim);}
-        // long telescope and star lens
-        for(let k=-5;k<=5;k++){put(k,1,-3,p.accent);put(k,2,-3,p.trim);}for(let y=2;y<=7;y++)put(0,y,-3,p.crystal);put(0,8,-3,p.light);
-        for(const [x,z] of [[-7,-7],[7,-7],[-7,7],[7,7]])pillar(x,z,5,p.wall,p.light);
-        chestPositions.push([-13,0,0],[13,0,0],[0,0,-13]);
-      } else if(variant===7){ // Dragon citadel
-        clearBox(16,16,10);floorRect(15,15);wallX(-14,-15,15,7);wallX(14,-15,15,7);wallZ(-15,-14,14,7);wallZ(15,-14,14,7);
-        for(const x of [-12,12])for(const z of [-12,12]){pillar(x,z,11,p.wall,p.light);for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++)if(Math.abs(dx)===2||Math.abs(dz)===2)put(x+dx,10,z+dz,p.accent);}
-        // Inner keep with buttresses and crenellations
-        wallX(-7,-7,7,8,p.trim);wallX(7,-7,7,8,p.trim);wallZ(-7,-7,7,8,p.trim);wallZ(7,-7,7,8,p.trim);
-        for(let x=-7;x<=7;x+=2){put(x,8,-7,p.accent);put(x,8,7,p.accent);}
-        for(const x of [-5,5])for(const z of [-5,5])pillar(x,z,7,p.accent,p.light);
-        // wing-like diagonal ribs around the central throne
-        for(let i=0;i<6;i++){put(-10+i,2+i,-2-i,p.crystal);put(10-i,2+i,-2-i,p.crystal);put(-10+i,2+i,2+i,p.accent);put(10-i,2+i,2+i,p.accent);}
-        for(let x=-2;x<=2;x++)for(let z=-2;z<=2;z++)put(x,0,z,p.trim);pillar(0,0,4,p.crystal,p.light);
-        chestPositions.push([-12,0,-12],[12,0,-12],[0,0,11]);
-      } else if(variant===8){ // Bridges of the abyss
-        clearBox(16,16,7);
-        const islands=[ [0,11], [0,0], [-11,0], [11,0], [0,-11] ];
-        islands.forEach(([cx,cz],i)=>{for(let x=-3;x<=3;x++)for(let z=-3;z<=3;z++)if(x*x+z*z<=11)put(cx+x,0,cz+z,i===0?p.trim:p.floor);for(const [x,z] of [[-2,-2],[2,-2],[-2,2],[2,2]])pillar(cx+x,cz+z,3,p.accent,p.light);});
-        // Bridges are intentionally one or two blocks wide with gaps to jump across.
-        for(let z=7;z<=9;z++)if(z%3!==0)put(0,0,z,p.trim);for(let z=-9;z<=-7;z++)if(z%3!==0)put(0,0,z,p.trim);
-        for(let x=-9;x<=-7;x++)if(x%3!==0)put(x,0,0,p.trim);for(let x=7;x<=9;x++)if(x%3!==0)put(x,0,0,p.trim);
-        for(const [x,z] of [[-11,0],[11,0],[0,-11],[0,11]])pillar(x,z,5,p.light,p.crystal);
-        chestPositions.push([-11,0,0],[11,0,0],[0,0,-11]);
-      } else if(variant===9){ // Sky temple
-        clearBox(15,15,11);floorRect(14,13);wallX(-13,-14,14,6);wallX(13,-14,14,6);wallZ(-14,-13,13,6);wallZ(14,-13,13,6);
-        // Long ceremonial approach and raised platform
-        for(let i=0;i<8;i++){for(let x=-4;x<=4;x++)put(x,i,13-i,p.trim);}
-        for(const x of [-10,10])for(const z of [-9,-3,3,9])pillar(x,z,8,p.trim,p.light);
-        for(let x=-7;x<=7;x++)for(let z=-7;z<=7;z++)if(Math.abs(x)===7||Math.abs(z)===7)put(x,1,z,p.accent);
-        for(let x=-4;x<=4;x++)for(let z=-4;z<=4;z++)put(x,0,z,p.floor);
-        for(const x of [-5,5])for(const z of [-5,5]){pillar(x,z,7,p.crystal,p.light);put(x,0,z,p.accent);}
-        for(let y=1;y<=5;y++)put(0,y,-2,p.crystal);put(0,6,-2,p.light);
-        for(const z of [-10,10])for(let x=-3;x<=3;x+=2)put(x,2,z,p.light);
-        chestPositions.push([-10,0,-9],[10,0,-9],[0,2,-2]);
-      } else if(variant===10){ // Crystal garden
-        clearBox(16,16,9);disc(15);for(let r of [5,9,13])for(let a=0;a<32;a++){const ang=a*Math.PI/16,x=Math.round(Math.cos(ang)*r),z=Math.round(Math.sin(ang)*r);put(x,0,z,p.trim);}
-        // Meandering garden paths and crystal groves
-        for(let z=-13;z<=13;z++)if(z%4!==0)put(Math.round(Math.sin(z*.35)*4),0,z,p.floor);
-        for(const [cx,cz] of [[-10,-8],[10,-8],[-10,8],[10,8],[0,-12],[0,12]]){
-          for(let x=-2;x<=2;x++)for(let z=-2;z<=2;z++)if(x*x+z*z<=5)put(cx+x,0,cz+z,p.accent);
-          for(const [dx,dz,h] of [[0,0,7],[-1,0,3],[1,0,4],[0,-1,5],[0,1,3]])for(let y=1;y<=h;y++)put(cx+dx,y,cz+dz,y===h?p.light:p.crystal);
-        }
-        for(let x=-3;x<=3;x++)for(let z=-3;z<=3;z++)if(Math.abs(x)===3||Math.abs(z)===3)put(x,0,z,p.accent);
-        pillar(0,0,5,p.crystal,p.light);
-        chestPositions.push([-10,0,8],[10,0,8],[0,0,-12]);
-      } else { // Tower of winds
-        clearBox(12,12,18);disc(10);for(let x=-10;x<=10;x++)for(let z=-10;z<=10;z++)if(Math.max(Math.abs(x),Math.abs(z))===10)put(x,0,z,p.trim);
-        for(const [cx,cz] of [[-8,-8],[8,-8],[-8,8],[8,8]])pillar(cx,cz,16,p.wall,p.light);
-        // Four staggered galleries around an open central shaft.
-        for(let level=0;level<4;level++){
-          const y=level*4+1,off=level%2?4:-4;
-          for(let x=-8;x<=8;x++)for(let z=-8;z<=8;z++)if((Math.abs(x)===8||Math.abs(z)===8||x===off)&&x*x+z*z<=100)put(x,y,z,p.floor);
-          for(let k=0;k<7;k++){const x=off+(level%2?-1:1)*k,z=level%2?7:-7;put(x,y+k%3,z,p.accent);}
-          for(const [x,z] of [[-8,-8],[8,-8],[-8,8],[8,8]])put(x,y+1,z,p.light);
-        }
-        for(let y=0;y<15;y++){const a=y*.78,x=Math.round(Math.cos(a)*4),z=Math.round(Math.sin(a)*4);put(x,y,z,api.ID.STAIRC+(y%4));}
-        pillar(0,0,14,p.crystal,p.light);
-        chestPositions.push([-8,2,-8],[8,6,0],[0,12,0]);
-      }
-      // Carve a real passage through each blueprint's +Z perimeter before placing the sealed gate.
-      // Without this pass several otherwise impressive dungeons had a solid wall behind their gate.
-      const frontWallZ=[10,10,14,13,13,11,16,14,null,13,15,10][variant];
-      if(Number.isInteger(frontWallZ)){
-        for(const z of [frontWallZ,frontWallZ-1])for(let dx=-1;dx<=1;dx++)for(let dy=0;dy<=3;dy++)put(dx,dy,z,api.ID.AIR);
-      }
-      // Individual architectural details: roof ribs, corner caps, alcove markers and traversal rails.
-      if(variant===0){ // sarcophagus crowns and bone-like roof ribs
-        for(const z of [-7,7])for(let x=-8;x<=8;x+=2){put(x,4,z,p.trim);if(Math.abs(x)===8)put(x,5,z,p.accent);}
-        for(const x of [-5,5]){lineZ(x,-3,3,0,p.trim);for(const z of [-3,3])put(x,1,z,p.light);}
-      }else if(variant===1){ // library shelves, gallery cornice and reading desks
-        for(const z of [-8,-4,4,8])for(let x=-11;x<=11;x++)if(Math.abs(x)>2){put(x,1,z,p.trim);put(x,2,z,p.wall);put(x,3,z,p.trim);}
-        for(let x=-12;x<=12;x+=4){put(x,6,-10,p.accent);put(x,6,10,p.accent);}
-        for(const x of [-3,3])for(const z of [-4,0,4]){put(x,0,z,p.trim);put(x,1,z,p.light);}
-      }else if(variant===2){ // maze direction markers and broken lintels
-        for(const [x,z] of [[-12,-8],[12,-8],[-12,9],[12,9]]){put(x,2,z,p.light);put(x,3,z,p.accent);}
-        for(const z of [-11,-5,1,7]){put(0,3,z,p.trim);put(0,4,z,p.accent);}
-        for(const [x,z] of [[-8,-12],[8,-4],[-8,8],[8,12]])put(x,0,z,p.crystal);
-      }else if(variant===3){ // foundry chimneys and overhead cross-beams
-        for(const x of [-9,9])for(const z of [-9,9]){pillar(x,z,7,p.wall,p.light);put(x,8,z,p.accent);}
-        for(let x=-10;x<=10;x+=2){put(x,6,-12,p.trim);put(x,6,12,p.trim);}
-        for(const z of [-5,5])for(let x=-5;x<=5;x+=2)put(x,1,z,p.hazard);
-      }else if(variant===4){ // bunk platforms and watchtower battlements
-        for(const x of [-10,10])for(const z of [-8,0,8]){put(x,1,z,p.trim);put(x,2,z,p.wall);put(x,3,z,p.trim);}
-        for(let x=-13;x<=13;x+=2){put(x,5,13,p.accent);put(x,5,-13,p.accent);}
-      }else if(variant===5){ // soul braziers and altar rings
-        for(const [x,z] of [[-7,-5],[7,-5],[-7,5],[7,5]]){pillar(x,z,5,p.crystal,p.light);put(x,0,z,p.hazard);}
-        for(let x=-5;x<=5;x++)if(Math.abs(x)>1){put(x,6,0,p.trim);put(x,7,0,p.accent);}
-      }else if(variant===6){ // telescope braces and observatory ring markers
-        for(const [x,z] of [[-10,0],[10,0],[0,-10],[0,10]]){pillar(x,z,3,p.trim,p.light);put(x,4,z,p.crystal);}
-        for(let x=-6;x<=6;x+=3){put(x,1,6,p.accent);put(x,1,-6,p.accent);}
-      }else if(variant===7){ // dragon wings and crown crenellations
-        for(let x=-14;x<=14;x+=2){put(x,7,-14,p.accent);put(x,7,14,p.accent);}
-        for(let z=-12;z<=12;z+=2){put(-14,7,z,p.accent);put(14,7,z,p.accent);}
-        for(const x of [-9,9])for(const z of [-9,9]){pillar(x,z,5,p.crystal,p.light);}
-      }else if(variant===8){ // safe handrails on separated bridge islands; gaps remain jump challenges
-        for(const z of [8,9,10,12]){put(-1,1,z,p.accent);put(1,1,z,p.accent);}
-        for(const x of [-12,-11,11,12]){put(x,1,0,p.accent);put(x,1,1,p.accent);}
-        for(const [x,z] of [[0,11],[0,0],[-11,0],[11,0],[0,-11]]){put(x-2,1,z,p.trim);put(x+2,1,z,p.trim);}
-      }else if(variant===9){ // ceremonial arch lintels
-        for(const z of [-9,-3,3,9])for(const x of [-10,10]){put(x,7,z,p.accent);put(x,8,z,p.light);}
-        for(let x=-8;x<=8;x+=2){put(x,6,-13,p.trim);put(x,6,13,p.trim);}
-      }else if(variant===10){ // crystal planters and stepping stones
-        for(const [x,z] of [[-7,-7],[7,-7],[-7,7],[7,7]]){put(x,0,z,p.trim);pillar(x,z,2,p.crystal,p.light);}
-        for(let z=-11;z<=11;z+=4)for(const x of [-3,3])put(x,0,z,p.accent);
-      }else { // wind tower gallery rails and roof braces
-        for(const level of [4,8,12])for(let k=-7;k<=7;k+=2){put(k,level,7,p.accent);put(k,level,-7,p.accent);}
-        for(let y=4;y<=14;y+=2){put(-7,y,0,p.light);put(7,y,0,p.light);}
-      }
-      // A continuous threshold path meets each cut doorway. The bridge archetype retains its jump gaps.
-      if(variant!==8)lineZ(0,Math.min(14,(Number.isInteger(frontWallZ)?frontWallZ+1:8)),14,-1,p.floor);
-      else lineZ(0,12,14,-1,p.floor);
-      for(let dx=-2;dx<=2;dx++)for(let dy=0;dy<=4;dy++){
-        if(Math.abs(dx)===2||dy===4)put(dx,dy,15,p.accent);
-        else if(Math.abs(dx)<=1&&dy<=2)put(dx,dy,15,p.wall);
-      }
-      put(0,3,15,p.light);
-      // Chest contents are theme-weighted while preserving a guaranteed key/relic progression.
-      const themeLoot = [
-        [[api.IT.BONE,5],[api.IT.IRON,4]], [[api.IT.QUARTZ,5],[IDs.lapis,8]], [[api.IT.COMPASS||api.IT.MAP,1],[api.IT.EMERALD,5]],
-        [[api.IT.NETHERITE_SCRAP,3],[api.IT.GOLD,6]], [[api.IT.GOLD_NUGGET,12],[api.IT.NETHERITE_SCRAP,1]], [[api.IT.BONE,8],[api.IT.BLAZE_ROD,3]],
-        [[api.IT.ENDER_PEARL,6],[api.IT.END_CRYSTAL||api.IT.ENDER_EYE,2]], [[api.IT.DRAGON_BONE||api.IT.BONE,6],[api.IT.DIAMOND,5]], [[api.IT.ENDER_PEARL,8],[api.IT.PHANTOM_MEMBRANE,3]],
-        [[api.IT.AETHER_CRYSTAL||api.IT.END_CRYSTAL||api.IT.ENDER_EYE,6],[api.IT.SILVER_INGOT||api.IT.IRON,5]], [[api.IT.AETHER_CRYSTAL||api.IT.END_CRYSTAL||api.IT.ENDER_EYE,8],[api.IT.RUBY,3]], [[api.IT.SILVER_INGOT||api.IT.IRON,6],[api.IT.PHANTOM_MEMBRANE,4]]
-      ][variant];
-      chestPositions.forEach(([dx,dy,dz],i)=>{
-        const cx=x0+dx,cy=y0+dy,cz=z0+dz;
-        if(cy<0||cy>=(api.H||192))return;
-        w.setBlock(cx,cy,cz,api.ID.CHEST);
-        const slots=new Array(27).fill(null);
-        const loot=i===0?[[IDs.relic,2],[IDs.key,1],[api.IT.DIAMOND,3],[crystalId,3]]:i===1?[[IDs.meteor,3],[api.IT.NETHERITE_SCRAP,2],[api.IT.GAPPLE,2],[api.IT.DIAMOND,1]]:[[IDs.relic,1],[api.IT.EMERALD,5],[api.IT.GOLD,4],[api.IT.GLOW_BERRIES,6]];
-        const combined=loot.concat(themeLoot.map(([id,n])=>[id,n]));
-        combined.forEach(([id,n],j)=>{if(Number.isInteger(id)&&(api.items[id]||api.defs[id])&&j<9)slots[(j*3+i)%27]={id,n,d:0};});
-        w.tiles.set(cx+','+cy+','+cz,{chest:true,slots});
-      });
-      return { dungeonKey:dungeonKey(w.dimension,arch), site:{x:x0,y:y0,z:z0,variant,gateZ:z0+15}, variant, archetype:arch.key, name:arch.name, summary:arch.summary, guardians:arch.guardians.slice(), gateZ:z0+15, built:true, locked:true, guardsSpawned:false, cleared:false, announced:false };
-    }
-    function spawnDungeonGuardians(dungeon) {
-      if (!dungeon || dungeon.guardsSpawned || !api.isSurvival() || (api.canSpawnHostiles && !api.canSpawnHostiles())) return;
-      dungeon.guardsSpawned = true;
-      const types = Array.isArray(dungeon.guardians) && dungeon.guardians.length ? dungeon.guardians : ['cave_stalker','ice_golem','stone_titan'];
-      const s=dungeon.site, dungeonId=dungeon.dungeonKey||null;
-      types.forEach((type,i)=>{const mob=api.spawnMob(type,s.x+(i-1)*3,s.y,s.z-3);if(mob&&dungeonId)mob.dungeonKey=dungeonId;});
-      api.showMsg('Хранители пробудились: '+(dungeon.name||'древнее подземелье'));
-    }
-    function ensureDungeon(dt) {
-      const w=world(); if(!w)return;
-      const dim=dimension(), p=player(), archetypes=DUNGEON_ARCHETYPES.filter(a=>a.dimension===dim);
-      archetypes.forEach((arch,slot)=>{
-        const key=dungeonKey(dim,arch);
-        if(!state.dungeons[key]){
-          if(!state.dungeonCandidates[key])state.dungeonCandidates[key]=chooseDungeonSite(w,arch,slot);
-          const site=state.dungeonCandidates[key], dist=Math.hypot(p.x-site.x,p.z-site.z);
-          if(dist<150){state.dungeons[key]=buildDungeon(w,site);delete state.dungeonCandidates[key];}
-        }
-      });
-      dungeonsInDimension(dim).forEach(({data:dungeon})=>{
-        if(!dungeon.built||dungeon.cleared)return;
-        const dist=Math.hypot(p.x-dungeon.site.x,p.z-dungeon.site.z);
-        if(dist<32&&!dungeon.announced){dungeon.announced=true;api.showMsg('Обнаружено подземелье: '+(dungeon.name||'Древнее хранилище')+'. '+(dungeon.summary||'Найди ключ и открой печать.'));}
-        if(dist<22&&dungeon.locked&&!dungeon.lockHinted){dungeon.lockHinted=true;api.showMsg('Вход запечатан. Найди ключ древнего хранилища.');}
-        if(dist<20&&!dungeon.locked)spawnDungeonGuardians(dungeon);
-      });
-    }
-
-    function randomAround(radius) {
-      const a = Math.random() * Math.PI * 2, r = radius * (.7 + Math.random() * .6), p = player();
-      const x = Math.floor(p.x + Math.cos(a) * r), z = Math.floor(p.z + Math.sin(a) * r), col = world().column(x,z);
-      return { x: x, y: Math.max(2, Math.floor(col.h) + 1), z: z };
-    }
-    function clearCaravanVisual(){
-      if(state.caravanMesh&&api.scene){api.scene.remove(state.caravanMesh);state.caravanMesh.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose();});}
-      state.caravanMesh=null;
-    }
-    function spawnCaravanVisual(){
-      clearCaravanVisual();if(!api.THREE||!api.scene)return;const T=api.THREE,q=randomAround(16),g=new T.Group();
-      const wood=new T.MeshLambertMaterial({color:0x80512c}),trim=new T.MeshLambertMaterial({color:0xd6b06a}),cloth=new T.MeshLambertMaterial({color:0x4f8d75}),skin=new T.MeshLambertMaterial({color:0xc58e68});
-      const cube=(w,h,d,x,y,z,mat)=>{const m=new T.Mesh(new T.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);g.add(m);return m;};
-      cube(2.1,.22,1.35,0,.7,0,wood);cube(1.75,.9,1.05,0,1.25,-.05,wood);cube(2.25,.12,1.45,0,1.82,-.05,trim);cube(2.35,.13,1.55,0,2.1,-.05,cloth);
-      for(const x of [-.88,.88]){const wheel=new T.Mesh(new T.CylinderGeometry(.42,.42,.14,12),wood);wheel.rotation.z=Math.PI/2;wheel.position.set(x,.48,.05);g.add(wheel);}
-      cube(.2,.72,.2,.25,2.43,-.1,skin);cube(.36,.38,.34,.25,2.97,-.1,skin);cube(.44,.12,.42,.25,3.18,-.1,cloth);
-      g.position.set(q.x,q.y-.2,q.z);g.rotation.y=Math.random()*Math.PI*2;api.scene.add(g);state.caravanMesh=g;
-    }
-    function spawnEventMob(type,radius,boost){const q=randomAround(radius),w=world();if(w&&!w.loaded(q.x,q.z))w.genChunk(q.x>>4,q.z>>4);const m=api.spawnMob(type,q.x,q.y,q.z);if(m&&boost)m.hp*=boost;return m;}
-    function startEvent(type) {
-      const dim=dimension(),w=world(),hostilesEnabled=!api.canSpawnHostiles||api.canSpawnHostiles();
-      if((type==='blood_moon'||type==='village_raid'||type==='rift_surge'||type==='crystal_storm')&&!hostilesEnabled)return false;
-      if(type==='blood_moon'&&dim!=='overworld')return false;
-      if(type==='village_raid'&&dim!=='overworld')return false;
-      if(type==='village_raid'&&!(api.villagers||[]).some(v=>v&&Math.hypot(v.x-player().x,v.z-player().z)<100))return false;
-      if(type==='crystal_storm'&&dim!=='aether')return false;
-      if(type==='meteor'&&(dim==='end'||dim==='aether'))return false;
-      state.events.active=type;state.events.left=(type==='caravan'||type==='festival')?110: type==='village_raid'?100:65;state.eventCount++;
-      if(type==='blood_moon'){
-        for(let i=0;i<6;i++)spawnEventMob(i%2?'skeleton':'zombie',15,1.45);
-        api.showMsg('Кровавая луна! Волны усиленных врагов охотятся на жителей и игрока.');
-      }else if(type==='meteor'){
-        for(let n=0;n<3;n++){
-          const q=randomAround(18+n*7);if(!w.loaded(q.x,q.z))w.genChunk(q.x>>4,q.z>>4);
-          for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){
-            const col=w.column(q.x+dx,q.z+dz),y=Math.max(1,Math.floor(col.h));
-            w.setBlock(q.x+dx,y,q.z+dz,api.ID.AIR);
-            if((dx===0&&dz===0)||Math.abs(dx)+Math.abs(dz)===1)w.setBlock(q.x+dx,y-1,q.z+dz,api.ID.MAGMA||api.ID.BASALT);
-          }
-          api.spawnItem(q.x,q.y+.8,q.z,IDs.meteor,2+Math.floor(Math.random()*3),0,1,0);
-        }
-        api.showMsg('Метеоритный дождь! Три кратера с осколками появились поблизости.');
-      }else if(type==='crystal_storm'){
-        for(let i=0;i<5;i++)spawnEventMob('crystal_guard',18,1.2);
-        api.showMsg('Кристальный шторм! Стражи вышли из разломов, кристаллы пульсируют.');
-      }else if(type==='caravan'||type==='festival'){
-        state.currentMerchant=true;spawnCaravanVisual();api.showMsg(type==='festival'?'Праздник поселения! Прибыл караван с особыми товарами.':'Караван торговцев прибыл. Повозка отмечена на местности; нажми N для обмена.');
-      }else if(type==='village_raid'){
-        const p=player(),near=(api.villagers||[]).filter(v=>Math.hypot(v.x-p.x,v.z-p.z)<100).sort((a,b)=>Math.hypot(a.x-p.x,a.z-p.z)-Math.hypot(b.x-p.x,b.z-p.z));
-        const center=near[0]||{x:p.x,z:p.z};for(let i=0;i<7;i++){const a=i*Math.PI*2/7,r=13+Math.random()*5,qx=Math.floor(center.x+Math.cos(a)*r),qz=Math.floor(center.z+Math.sin(a)*r),col=w.column(qx,qz),qy=Math.floor(col.h)+1;if(!w.loaded(qx,qz))w.genChunk(qx>>4,qz>>4);api.spawnMob(i%3===0?'skeleton':'zombie',qx,qy,qz);}
-        api.showMsg('Налёт на деревню! Защити жителей от семи захватчиков.');
-      }else if(type==='rift_surge'){
-        const pool=dim==='nether'?['ash_beast','ash_beast','bog_witch']:dim==='end'?['crystal_guard','cave_stalker','stone_titan']:dim==='aether'?['crystal_guard','cave_stalker']:['cave_stalker','bog_witch','ice_golem'];
-        for(let i=0;i<5;i++)spawnEventMob(pool[i%pool.length],20,1.18);
-        api.showMsg('Разлом измерения открылся! Из него вышли усиленные существа.');
-      }
-      state.lastEventAt=Date.now();return true;
-    }
-    function updateEvents(dt){
-      const ev=state.events;
-      if(ev.active){ev.left-=dt;if(ev.left<=0){if(ev.active==='caravan'||ev.active==='festival'){state.currentMerchant=false;clearCaravanVisual();}ev.active=null;ev.left=0;ev.next=220+Math.random()*210;api.showMsg('Мировое событие завершилось.');}}
-      else{ev.next-=dt;if(ev.next<=0){
-        const dim=dimension(),hostilesEnabled=!api.canSpawnHostiles||api.canSpawnHostiles();let pool=[];
-        if(dim==='aether')pool=hostilesEnabled?['crystal_storm','rift_surge','caravan','festival']:['caravan','festival'];
-        else if(dim==='overworld')pool=hostilesEnabled?['blood_moon','meteor','village_raid','rift_surge','caravan','festival']:['meteor','caravan','festival'];
-        else if(dim==='end')pool=hostilesEnabled?['rift_surge','caravan']:['caravan'];
-        else pool=hostilesEnabled?['meteor','rift_surge','caravan']:['meteor','caravan'];
-        const pick=pool[Math.floor(Math.random()*pool.length)];if(!startEvent(pick))ev.next=90;
-      }}
-    }
-    function tameTarget(){
-      const m=api.getMobTarget&&api.getMobTarget();if(!m||m.tamed)return false;const held=api.getHeldStack&&api.getHeldStack();if(!held)return false;
-      const needs={forest_deer:[api.IT.APPLE,api.IT.CARROT],red_fox:[api.IT.RAW_FISH,api.IT.COOKED_FISH],snow_owl:[api.IT.RAW_FISH,api.IT.COOKED_FISH],cloud_ray:[api.IT.GLOW_BERRIES,api.IT.GOLDEN_CARROT]};
-      const allowed=needs[m.type];if(!allowed||!allowed.includes(held.id))return false;
-      if(api.isSurvival())api.consumeHeld(1);m.tamed=true;m.panic=0;m.hp=Math.min(m.hp+4,api.MOBS[m.type].hp);m.timer=0;api.showMsg((api.MOBS[m.type].name||'Существо')+' стало твоим спутником!');api.setInventoryDirty();api.saveGame();return true;
-    }
     function useItem(id, target) {
       const boats = content.boats || [];
       if (boats.includes(id)) {
@@ -1296,68 +741,16 @@
       } else state.burnTimer = 0;
       if (p.effects.invis > 0) { state.invisPulse = (state.invisPulse || 0) + dt; }
     }
-    function caveSpawnSpot() {
-      const p = player(), w = world(), y = Math.max(2, Math.floor(p.y));
-      if (!w || !w.get || !api.SOLID) return null;
-      for (let i=0;i<18;i++) {
-        const x = Math.floor(p.x + (Math.random()-.5)*14), z = Math.floor(p.z + (Math.random()-.5)*14);
-        const feet = w.get(x,y,z), head = w.get(x,y+1,z), floor = w.get(x,y-1,z);
-        if (feet === api.ID.AIR && head === api.ID.AIR && api.SOLID[floor]) return {x,y,z};
-      }
-      return null;
-    }
-    function spawnSpecialMob(dt) {
-      if (!api.isSurvival()) return;
-      const p = player(), w = world(); if (!p || !w || !w.column) return;
-      state.specialSpawnTimer -= dt;
-      if (state.specialSpawnTimer > 0) return;
-      state.specialSpawnTimer = 34 + Math.random() * 28;
-      if ((api.mobs || []).length >= 15) return;
-      const dim = dimension(), col = w.column(Math.floor(p.x), Math.floor(p.z));
-      const biome = String(api.biomeName(col && col.biome) || '').toLowerCase();
-      let pool = [];
-      if (dim === 'nether') pool = ['ash_beast'];
-      else if (dim === 'end') pool = ['cave_stalker','crystal_guard'];
-      else if (dim === 'aether') pool = ['cloud_ray','cloud_ray','crystal_guard'];
-      else if (/болот|swamp|mangrove/.test(biome)) pool = ['bog_witch'];
-      else if (/снег|лед|snow|ice|frozen/.test(biome)) pool = ['ice_golem'];
-      else if (p.y < 48) pool = ['cave_stalker'];
-      else if (Math.random() < .22) pool = ['bog_witch','cave_stalker'];
-      const hostilesEnabled = !api.canSpawnHostiles || api.canSpawnHostiles();
-      if (!hostilesEnabled) pool = pool.filter(type => !(api.MOBS[type] && api.MOBS[type].hostile));
-      if (!pool.length) return;
-      const type = pool[Math.floor(Math.random()*pool.length)];
-      const q = type === 'cave_stalker' && dim === 'overworld' && p.y < 48 ? caveSpawnSpot() : randomAround(20);
-      if (!q) return;
-      if ((api.mobs || []).some(m => Math.hypot(m.x-q.x,m.z-q.z) < 12)) return;
-      const mob = api.spawnMob(type,q.x,q.y,q.z);
-      if (mob && state.events.active === 'blood_moon' && dim === 'overworld') mob.hp *= 1.35;
-    }
+    const eventSystem = createAdventureEvents({ api, state, dimension, player, world, IDs });
+    const { randomAround, clearCaravanVisual, spawnCaravanVisual, spawnEventMob, startEvent, updateEvents } = eventSystem;
+    const explorationSystem = createAdventureExploration({ api, state, dimension, player, world, randomAround, noteDimensionVisit, IDs });
+    const { tameTarget, caveSpawnSpot, spawnSpecialMob, spawnWildlife, updateDiscovery } = explorationSystem;
 
-    function spawnWildlife(dt){
-      if(!api.isSurvival())return;state.wildlifeSpawnTimer-=dt;if(state.wildlifeSpawnTimer>0)return;state.wildlifeSpawnTimer=22+Math.random()*24;
-      if((api.mobs||[]).filter(m=>!api.MOBS[m.type].hostile).length>9)return;
-      const dim=dimension();if(dim!=='overworld'&&dim!=='aether')return;
-      const p=player(),w=world(),biomeCol=w.column(Math.floor(p.x),Math.floor(p.z)),biome=String(api.biomeName(biomeCol&&biomeCol.biome)||'').toLowerCase();
-      let pool=dim==='aether'?['cloud_ray']: /snow|ice|снег|лед|frozen|tundra/.test(biome)?['snow_owl','forest_deer']: /forest|лес|birch|taiga|тайг/.test(biome)?['forest_deer','red_fox','snow_owl']:['forest_deer','red_fox'];
-      for(let tries=0;tries<8;tries++){const q=randomAround(16),col=w.column(q.x,q.z);if(dim==='overworld'&&(/ocean|море|deep|океан/.test(String(api.biomeName(col.biome)||'').toLowerCase())))continue;
-        if(!w.loaded(q.x,q.z))w.genChunk(q.x>>4,q.z>>4);if((api.mobs||[]).some(m=>Math.hypot(m.x-q.x,m.z-q.z)<9))continue;
-        const type=pool[Math.floor(Math.random()*pool.length)];if(type==='cloud_ray'&&!col.island)continue;api.spawnMob(type,q.x,Math.floor(col.h)+1,q.z);break;}
-    }
     function update(dt) {
       if (!api.isGameActive()) return;
       updateEffects(dt); updateBoat(dt); ensureDungeon(dt); updateEvents(dt); spawnSpecialMob(dt); spawnWildlife(dt);
-      const pMap=player(),mapW=world();if(mapW&&pMap){state.mapRevealTimer=(state.mapRevealTimer||0)-dt;if(state.mapRevealTimer<=0){state.mapRevealTimer=1.1;const gx=Math.floor(pMap.x/4),gz=Math.floor(pMap.z/4),dimKey=dimension();const revealRadius=state.research.cartographer?9:5;for(let dz=-revealRadius;dz<=revealRadius;dz++)for(let dx=-revealRadius;dx<=revealRadius;dx++)state.mapExplored[dimKey+':'+(gx+dx)+','+(gz+dz)]=1;const ks=Object.keys(state.mapExplored);if(ks.length>7000)for(let i=0;i<ks.length-6000;i++)delete state.mapExplored[ks[i]];}}
-      const relicQuest = api.getQuestState().relic_hunt;
-      if (relicQuest && relicQuest.s === 'active') api.questSetProgress('relic_hunt', Math.min(6, api.countItem(IDs.relic)));
-      const p = player(), w = world();
-      noteDimensionVisit();
-      if (w && w.column) {
-        const col = w.column(Math.floor(p.x),Math.floor(p.z));
-        const name = api.biomeName(col.biome) || '';
-        if (name) state.discoveredBiomes[name] = true;
-        if (name && name !== state.lastBiome) { state.lastBiome = name; }
-      }
+      updateDiscovery(dt);
+
     }
 
     // Compact in-game menu entry points.
@@ -1382,49 +775,9 @@
     });
     attachMenus();
 
-    function snapshot() {
-      return {
-        version: VERSION, discovered: state.discovered, discoveredBiomes: state.discoveredBiomes, kills: state.kills,
-        events: state.events, dungeons: state.dungeons, dungeonCandidates: state.dungeonCandidates, relics: state.relics,
-        eventCount: state.eventCount, lastBiome: state.lastBiome, villageReputation: state.villageReputation,
-        villageReputationById: state.villageReputationById, mapExplored: state.mapExplored, waypoints: state.waypoints, research: state.research,
-        boat: state.boat && (content.boats||[]).includes(state.boat.id) ? {id:state.boat.id,health:Math.max(1,Math.min(80,Number(state.boat.health)||80)),consumed:state.boat.consumed!==false} : null,
-        pets: (api.mobs||[]).filter(m=>m&&m.tamed&&['forest_deer','red_fox','snow_owl','cloud_ray'].includes(m.type)).map(m=>({type:m.type,x:m.x,y:m.y,z:m.z,hp:m.hp}))
-      };
-    }
-    function load(saved) {
-      state.discovered = saved && saved.discovered && typeof saved.discovered === 'object' ? Object.assign({},saved.discovered) : {};
-      state.discoveredBiomes = saved && saved.discoveredBiomes && typeof saved.discoveredBiomes === 'object' ? Object.assign({},saved.discoveredBiomes) : {};
-      if (!saved || typeof saved !== 'object') {
-        state.kills = {}; state.events = { next: 150, active: null, left: 0 }; state.dungeons = {}; state.dungeonCandidates = {};
-        state.discovered = {}; state.discoveredBiomes = {}; state.relics = 0; state.eventCount = 0; state.lastBiome = ''; state.villageReputation = 0; state.villageReputationById={};state.mapExplored={};state.waypoints=[];state.research={};state.events={next:150,active:null,left:0}; state.currentMerchant = false; state.boat = null; state.gliding = false;clearCaravanVisual();
-        if (state.boatMesh && api.scene) { api.scene.remove(state.boatMesh); state.boatMesh.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose();});state.boatMesh=null; }
-        return;
-      }
-      state.kills = saved.kills && typeof saved.kills === 'object' ? Object.assign({},saved.kills) : {};
-      state.events = Object.assign({ next: 150, active: null, left: 0 }, saved.events || {});
-      const rawDungeons=saved.dungeons&&typeof saved.dungeons==='object'?saved.dungeons:{};
-      state.dungeons={};
-      Object.keys(rawDungeons).forEach(k=>{
-        const d=rawDungeons[k];if(!d||typeof d!=='object')return;
-        if(['overworld','nether','end','aether'].includes(k)){
-          // v10 stored one dungeon per dimension. Preserve the built structure as a legacy site;
-          // the three new v11 blueprint sites are generated separately when approached.
-          state.dungeons[k+':legacy']=Object.assign({archetype:'legacy',name:'Старое древнее хранилище',summary:'Комплекс предыдущей эпохи.',legacy:true,gateZ:d.site&&Number.isFinite(d.site.z)?d.site.z+9:undefined},d);
-        }else state.dungeons[k]=Object.assign({},d);
-      });
-      state.dungeonCandidates={};
-      state.relics = Math.max(0, saved.relics|0); state.eventCount = Math.max(0,saved.eventCount|0); state.lastBiome = String(saved.lastBiome||''); state.villageReputation = Math.max(0,Math.min(100,saved.villageReputation|0));
-      state.villageReputationById=saved.villageReputationById&&typeof saved.villageReputationById==='object'?Object.assign({},saved.villageReputationById):{};
-      state.mapExplored=saved.mapExplored&&typeof saved.mapExplored==='object'?Object.assign({},saved.mapExplored):{};
-      state.waypoints=Array.isArray(saved.waypoints)?saved.waypoints.filter(w=>w&&typeof w.name==='string'&&['overworld','nether','end','aether'].includes(w.dim)&&Number.isFinite(w.x)&&Number.isFinite(w.z)).slice(0,20):[];
-      state.research=saved.research&&typeof saved.research==='object'?Object.assign({},saved.research):{};
-      if(state.boatMesh&&api.scene){api.scene.remove(state.boatMesh);state.boatMesh.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose();});state.boatMesh=null;}
-      state.boat=saved.boat&&Number.isInteger(saved.boat.id)&&(content.boats||[]).includes(saved.boat.id)?{id:saved.boat.id,health:Math.max(1,Math.min(80,Number(saved.boat.health)||80)),consumed:saved.boat.consumed!==false}:null;
-      state.currentMerchant = state.events.active === 'caravan'||state.events.active==='festival';
-      if(state.currentMerchant)spawnCaravanVisual();else clearCaravanVisual();
-      (Array.isArray(saved.pets)?saved.pets:[]).slice(0,8).forEach(pet=>{if(!pet||!api.MOBS[pet.type]||!Number.isFinite(pet.x)||!Number.isFinite(pet.z))return;const w=world();if(w&&!w.loaded(Math.floor(pet.x),Math.floor(pet.z)))w.genChunk(Math.floor(pet.x)>>4,Math.floor(pet.z)>>4);const m=api.spawnMob(pet.type,pet.x,pet.y||2,pet.z);if(m){m.tamed=true;m.hp=Math.max(1,Math.min(api.MOBS[pet.type].hp,pet.hp||api.MOBS[pet.type].hp));}});
-    }
+    // Compact in-game menu entry points.
+    const persistence = createAdventurePersistence({ api, state, version: VERSION, content, world, clearCaravanVisual, spawnCaravanVisual });
+    const { snapshot, load } = persistence;
 
     const publicApi = {
       version: VERSION, ids: IDs, enchantments: ENCHANTS, potionEffects: POTIONS, dungeonArchetypes:DUNGEON_ARCHETYPES.map(a=>({key:a.key,name:a.name,dimension:a.dimension,summary:a.summary})), debugBuildDungeon:buildDungeon, debugChooseDungeonSite:chooseDungeonSite,
@@ -1459,7 +812,6 @@
     return publicApi;
   }
 
-  global.KubomirV9 = global.KubomirV9 || {};
-  global.KubomirV9.version = VERSION;
-  global.KubomirV9.install = install;
-})(window);
+global.KubomirV9 = global.KubomirV9 || {};
+global.KubomirV9.version = VERSION;
+global.KubomirV9.install = installAdventure;

@@ -25,3 +25,11 @@ Working branch: `refactor/modular-architecture`
 - README and `docs/PROJECT_STRUCTURE.md` describe the native ESM bootstrap and test commands.
 - The RED test for this stage was confirmed by CI run `47669968206`: it reported the old three local classic scripts instead of the expected single ESM entrypoint. Twenty other browser tests passed; the icon audit timed out at its 120-second default during that loaded run. It now waits for startup readiness and has a dedicated 300-second timeout; the full icon assertions are retained.
 - Next gate: GitHub Actions full `npm run test:all` on the native ESM implementation; verify ESM import order/startup, all browser behavior specs and 36/36 generation hashes.
+
+## Stage 3 / Task 5 implementation in progress
+- Extracted the stable base block/item/texture ID tables into `src/content/core-registry.js`; `core/game.js` now consumes the factory without changing numeric values.
+- Split the V8 expansion into `content/catalog.js`, `content/expansion/index.js`, `migrations.js` and `codex-ui.js`. The legacy `KubomirV8.install(api)` entry remains exported on the same global facade.
+- Split Adventure into an ESM installer and focused modules for equipment/combat, dungeon archetypes and generation, events, exploration, and persistence. The `KubomirV9.install(api)` global facade and public API shape are preserved.
+- Replaced the dungeon regression that evaluated `adventure.js` source in a VM with direct imports of production dungeon/persistence modules. Added ESM module and save-ID/migration assertions.
+- Updated browser ESM import to resolve relative to the project path so GitHub Pages subpath hosting is supported.
+- Stage 3 is not complete until the full GitHub Actions `npm run test:all` passes, including startup, all existing behavior checks, and 36 golden world-generation hashes.

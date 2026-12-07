@@ -20,12 +20,15 @@ test('native ESM entrypoint installs extensions in order before starting the gam
   });
 
   expect(scripts.local).toEqual([{ src: './src/main.js', type: 'module' }]);
+  expect(scripts.three.src).toContain('three.js/0.160.0/three.min.js');
+  expect(scripts.three).not.toBeNull();
+  expect(scripts.local[0].type).toBe('module');
   expect(scripts.three).not.toBeNull();
   expect(scripts.three.type).toBe('classic');
   expect(scripts.three.src).toContain('three.js/0.160.0/three.min.js');
 
   const result = await page.evaluate(async () => {
-    const entry = await import('/src/main.js');
+    const entry = await import(new URL('./src/main.js', location.href).href);
     if (!entry || typeof entry.bootstrap !== 'function' || !entry.bootstrapPromise) {
       throw new Error('ESM entrypoint must export bootstrap() and bootstrapPromise');
     }
