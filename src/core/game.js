@@ -544,6 +544,9 @@ BNAME[23]='Центральный остров Края';BNAME[24]='Внешни
 
 /* ================= МИР: шум, биомы, генерация, меши ================= */
 
+// The render-mode scope is nested below this adapter; share only the snapshot factory across it.
+let worldRuntime = null;
+
 // Test-only interface for immutable world-generation baselines. This is absent
 // from ordinary game sessions and always creates an isolated World instance.
 if (typeof window !== 'undefined' &&
@@ -3931,7 +3934,7 @@ function updateCrops(dt){
 const fluidSystem = createFluidSystem({ ID, LIQ, defs, H, getWorld: () => world });
 const { collectFluidPool, registerFluid, updateFluids } = fluidSystem;
 // World and fluid systems are assembled from explicit dependencies; generation is renderer-agnostic.
-const worldRuntime = createWorldClass({
+worldRuntime = createWorldClass({
   ID, IT, BIOME, BNAME, CS, H, CH, SEA, defs, SOLID, OPAQUE, LIQ, PART,
   FD, rayPartHit, registerFluid
 });
