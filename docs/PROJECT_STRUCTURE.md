@@ -7,6 +7,8 @@
 - `src/main.js` — native ESM composition root и упорядоченный bootstrap.
 - `src/content/core-registry.js` — базовые ID блоков, предметов и текстур. Числовые значения сохраняются как долговременный формат данных.
 - `src/content/catalog.js` — неизменяемые каталоги контента; `src/content/expansion/` — установка V8, миграции инвентарных ID и UI атласа.
+- `src/gameplay/` — player physics and survival, inventory/crafting/equipment, world interactions.
+- `src/entities/` — mob roster/AI routing, boss encounters, villager lifecycle and projectile GPU-resource ownership.
 - `src/systems/adventure/` — Adventure V9: оборудование и боевые расчёты, подземелья, мировые события, исследование и сохранение состояния.
 - `assets/styles/` — таблицы стилей интерфейса.
 - `assets/reference/` — визуальные референсы, не загружаемые игровым рантаймом.
@@ -74,3 +76,11 @@ node tests/run-all.cjs
 - Предмет с `items[id].placeBlock` должен использовать `blockIcon(placeBlock)`, чтобы отображать видимый блок-эквивалент.
 - `partBoxes()` хранит многосоставные формы функциональных станций. Эти же объёмы используются геометрией блока, иконкой и физическим взаимодействием.
 - Runtime-аудит этих путей находится в `tests/regression/test-runtime-mechanics.cjs`.
+
+## Игрок и сущности
+
+- `gameplay/player.js` — коллизии тела, пошаговое перемещение по осям и вертикальной оси, jump buffer и coyote time; world/player состояние поступает через DI.
+- `gameplay/inventory.js` — стекование, списание, атомарное создание рецептов, прочность и броня. Живые массивы инвентаря/экипировки передаются извне, поэтому формат сохранений не принадлежит модулю.
+- `gameplay/interactions.js` — парные кровати и точка возрождения, операции ведра и постановка блоков через world, fluid и UI callbacks.
+- `entities/mobs.js`, `bosses.js`, `villagers.js` — реестры и lifecycle/update-routing для соответствующих групп существ.
+- `entities/projectiles.js` — владение объектами снарядов и безопасное освобождение их mesh geometry/materials с защитой общих ресурсов.

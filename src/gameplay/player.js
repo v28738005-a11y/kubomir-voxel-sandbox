@@ -17,6 +17,7 @@ export function createPlayerSystem(context = {}) {
     jumpBufferSeconds = .1,
     coyoteSeconds = .15,
     jumpVelocity = 8.6,
+    getJumpVelocity = () => jumpVelocity,
     onJump = () => {}
   } = context;
 
@@ -149,7 +150,7 @@ export function createPlayerSystem(context = {}) {
     coyoteTimer=grounded?coyoteSeconds:Math.max(0,coyoteTimer-dt);
     const shouldJump=!!(up||jumpBuffer>0)&&(grounded||coyoteTimer>0);
     if(shouldJump){
-      player.vy=jumpVelocity;
+      player.vy=Number(getJumpVelocity()) || jumpVelocity;
       player.ground=false;
       jumpBuffer=0;
       coyoteTimer=0;
