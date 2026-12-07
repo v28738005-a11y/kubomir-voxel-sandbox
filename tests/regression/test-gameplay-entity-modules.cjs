@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 
 async function main() {
-  const [playerModule,inventoryModule,interactionModule,mobsModule,bossesModule,villagersModule,projectileModule] =
+  const [playerModule,inventoryModule,interactionModule,mobsModule,bossesModule,villagersModule,projectileModule,fishingModule] =
     await Promise.all([
       import('../../src/gameplay/player.js'),
       import('../../src/gameplay/inventory.js'),
@@ -11,7 +11,8 @@ async function main() {
       import('../../src/entities/mobs.js'),
       import('../../src/entities/bosses.js'),
       import('../../src/entities/villagers.js'),
-      import('../../src/entities/projectiles.js')
+      import('../../src/entities/projectiles.js'),
+      import('../../src/gameplay/fishing.js')
     ]);
 
   for (const [module,name] of [
@@ -21,7 +22,8 @@ async function main() {
     [mobsModule,'createMobSystem'],
     [bossesModule,'createBossSystem'],
     [villagersModule,'createVillagerSystem'],
-    [projectileModule,'createProjectileSystem']
+    [projectileModule,'createProjectileSystem'],
+    [fishingModule,'createFishingSystem']
   ]) assert.strictEqual(typeof module[name],'function',name);
 
   const player={x:0,y:0,z:0,vx:10,vy:0,vz:0,ground:true};

@@ -35,6 +35,7 @@ const checks = [
   ['syntax: gameplay player', '--check', 'src/gameplay/player.js'],
   ['syntax: gameplay inventory', '--check', 'src/gameplay/inventory.js'],
   ['syntax: gameplay interactions', '--check', 'src/gameplay/interactions.js'],
+  ['syntax: gameplay fishing', '--check', 'src/gameplay/fishing.js'],
   ['syntax: gameplay module barrel', '--check', 'src/gameplay/index.js'],
   ['syntax: entity mobs', '--check', 'src/entities/mobs.js'],
   ['syntax: entity bosses', '--check', 'src/entities/bosses.js'],

@@ -12,7 +12,7 @@ import {
   createRenderer, createChunkMesher, createHandSystem
 } from '../rendering/index.js';
 import { createAudioSystem } from '../audio/audio.js';
-import { createPlayerSystem, createInventorySystem, createInteractionSystem } from '../gameplay/index.js';
+import { createPlayerSystem, createInventorySystem, createInteractionSystem, createFishingSystem } from '../gameplay/index.js';
 import { createMobSystem, createBossSystem, createVillagerSystem, createProjectileSystem } from '../entities/index.js';
 
 'use strict';
@@ -1715,84 +1715,13 @@ function switchDimension(next){
 function activatePortal(x,y,z){
   return interactionSystem.activateNetherPortal(x,y,z);
 }
-function removeFishingVisuals(){
-  if(!fishingState)return;
-  if(fishingState.bobber){scene.remove(fishingState.bobber);fishingState.bobber.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose();});}
-  if(fishingState.line){scene.remove(fishingState.line);if(fishingState.line.geometry)fishingState.line.geometry.dispose();if(fishingState.line.material)fishingState.line.material.dispose();}
-}
-function stopFishing(message){
-  removeFishingVisuals();fishingState=null;P.fishing=false;P.fishT=0;
-  if(message)showMsg(message);
-}
-function castFishingRod(){
-  const o=camera.position,cp=Math.cos(P.pitch),dx=-Math.sin(P.yaw)*cp,dy=Math.sin(P.pitch),dz=-Math.cos(P.yaw)*cp;
-  let hasWater=false;
-  for(let t=.35;t<=10;t+=.12){const x=Math.floor(o.x+dx*t),y=Math.floor(o.y+dy*t),z=Math.floor(o.z+dz*t);if(world.get(x,y,z)===ID.WATER){hasWater=true;break;}}
-  if(!hasWater){showMsg('Для рыбалки забрось поплавок в воду');sfx('wood',.35,.8);return false;}
-  const bobber=new THREE.Group();
-  const red=new THREE.Mesh(new THREE.SphereGeometry(.13,10,8),new THREE.MeshBasicMaterial({color:0xe64a3b}));red.position.y=.055;bobber.add(red);
-  const white=new THREE.Mesh(new THREE.SphereGeometry(.105,10,8),new THREE.MeshBasicMaterial({color:0xf2eee0}));white.position.y=-.045;bobber.add(white);scene.add(bobber);
-  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(6),3));
-  const line=new THREE.Line(geo,new THREE.LineBasicMaterial({color:0xd8d0b9,transparent:true,opacity:.82}));scene.add(line);
-  const sx=o.x+dx*.55,sy=o.y+dy*.55,sz=o.z+dz*.55;
-  bobber.position.set(sx,sy,sz);
-  fishingState={phase:'flying',x:sx,y:sy,z:sz,vx:dx*11.5,vy:dy*11.5+.6,vz:dz*11.5,age:0,wait:0,bite:0,elapsed:0,waterY:null,bobber,line,origin:{x:o.x,y:o.y-.08,z:o.z}};
-  P.fishing=true;P.fishT=0;sfxTwang();return true;
-}
-function fishingLoot(){
-  const r=Math.random();
-  if(r<.52)return [IT.RAW_FISH,1+Math.floor(Math.random()*2)];
-  if(r<.64)return [IT.STRING,1+Math.floor(Math.random()*3)];
-  if(r<.74)return [IT.BONE,1+Math.floor(Math.random()*2)];
-  if(r<.84)return [IT.PRISMARINE_SHARD,1+Math.floor(Math.random()*2)];
-  if(r<.91)return [IT.COOKED_FISH,1];
-  if(r<.96)return [IT.NAUTILUS_SHELL,1];
-  if(r<.99)return [IT.HEART_OF_SEA,1];
-  return [IT.GHAST_TEAR,1];
-}
-function reelFishingRod(){
-  if(!fishingState)return;
-  const state=fishingState;
-  if(state.phase==='bite'&&state.bite>0){
-    const loot=fishingLoot(),left=addItem(loot[0],loot[1]);if(left)spawnItem(P.x,P.y+1,P.z,loot[0],left,0,0,.5);
-    showMsg('Поймано: '+(items[loot[0]]?items[loot[0]].name:'добыча')+' ×'+loot[1]);
-    addXP(2);if(survival())wearItem(sel,1);unlockAch('fish');sfx('water',.95,1.25);
-    for(let i=0;i<5;i++)spawnParts(state.x-.3+Math.random()*.6,state.y,state.z-.3+Math.random()*.6,ID.WATER,1);
-  }else{
-    showMsg(state.phase==='flying'?'Поплавок ещё летит':'Поклёвки нет — попробуй ещё раз');
-    if(state.phase==='waiting')wearItem(sel,1);
-    sfx('water',.4,.8);
-  }
-  stopFishing();
-}
-function toggleFishingRod(){
-  if(fishingState){reelFishingRod();return;}
-  castFishingRod();
-}
-function updateFishing(dt){
-  const f=fishingState;if(!f)return;
-  if(!held()||held().id!==IT.FISHING_ROD){stopFishing('Леска смотана');return;}
-  f.age+=dt;f.elapsed+=dt;P.fishing=true;P.fishT=f.elapsed;
-  if(f.phase==='flying'){
-    f.vy-=16*dt;const steps=Math.max(1,Math.ceil(Math.hypot(f.vx,f.vy,f.vz)*dt/.1));let landed=false;
-    for(let i=0;i<steps;i++){
-      const h=dt/steps;f.x+=f.vx*h;f.y+=f.vy*h;f.z+=f.vz*h;
-      const bx=Math.floor(f.x),by=Math.floor(f.y),bz=Math.floor(f.z),b=world.get(bx,by,bz);
-      if(b===ID.WATER){f.phase='waiting';f.waterY=by+1;f.y=by+.88;f.vx=f.vz=0;f.vy=0;f.wait=3.5+Math.random()*6.5;f.age=0;landed=true;sfx('water',.45,1.4);break;}
-      if(SOLID[b]&&!LIQ[b]){stopFishing('Поплавок зацепился за блок');return;}
-    }
-    if(!landed&&(f.age>5||f.y<-2)){stopFishing('Поплавок не попал в воду');return;}
-  }else if(f.phase==='waiting'){
-    if(world.get(Math.floor(f.x),Math.floor(f.waterY-1),Math.floor(f.z))!==ID.WATER){stopFishing('Вода исчезла — леска смотана');return;}
-    f.y=f.waterY-.12+Math.sin(f.elapsed*2.4)*.035;f.wait-=dt;
-    if(f.wait<=0){f.phase='bite';f.bite=1.35+Math.random()*.55;f.y=f.waterY-.42;sfx('water',.8,1.8);showMsg('Клюёт! Нажми ПКМ, чтобы подсечь!');}
-  }else if(f.phase==='bite'){
-    f.bite-=dt;f.y=f.waterY-.4+Math.sin(f.elapsed*14)*.09;
-    if(f.bite<=0){f.phase='waiting';f.wait=2+Math.random()*3;showMsg('Рыба сорвалась с крючка…');}
-  }
-  f.bobber.position.set(f.x,f.y,f.z);
-  const attr=f.line.geometry.attributes.position;attr.setXYZ(0,f.origin.x,f.origin.y,f.origin.z);attr.setXYZ(1,f.x,f.y,f.z);attr.needsUpdate=true;
-}
+function removeFishingVisuals(){return fishingSystem.removeVisuals();}
+function stopFishing(message){return fishingSystem.stop(message);}
+function castFishingRod(){return fishingSystem.cast();}
+function fishingLoot(){return fishingSystem.loot();}
+function reelFishingRod(){return fishingSystem.reel();}
+function toggleFishingRod(){return fishingSystem.toggle();}
+function updateFishing(dt){return fishingSystem.update(dt);}
 function throwEnderPearl(){
   const s=held();if(!s||s.id!==IT.ENDER_PEARL)return false;
   if(pearlCooldown>0){showMsg('Жемчуг ещё не готов');return false;}
@@ -2587,7 +2516,29 @@ MODEL.magma_cube=JSON.parse(JSON.stringify(MODEL.slime));
 MODEL.magma_cube.parts.forEach(p=>{if(p[6]===0x6ecf4a)p[6]=0xd75a28;else if(p[6]===0x102010)p[6]=0x3b1714;else if(p[6]===0x204020)p[6]=0xffbd55;});
 const mobs=[],arrows=[];
 // Краткоживущие игровые сущности не записываются в сохранение: леска/поплавок и перезарядка жемчуга.
+
 let fishingState=null,pearlCooldown=0;
+const fishingSystem=createFishingSystem({
+  getState:()=>fishingState,
+  setState:value=>{fishingState=value;},
+  getWorld:()=>world,
+  getPlayer:()=>P,
+  getAim:()=>({origin:camera.position,yaw:P.yaw,pitch:P.pitch}),
+  getHeld:held,
+  THREE,scene,IDs:ID,LIQ,SOLID,itemIds:IT,items,
+  rodId:IT.FISHING_ROD,
+  isSurvival:()=>survival(),
+  addItem:(id,count)=>addItem(id,count),
+  spawnItem:(x,y,z,id,count,vx,vz,vy)=>spawnItem(x,y,z,id,count,vx,vz,vy),
+  addXP:value=>addXP(value),
+  wearRod:()=>wearItem(sel,1),
+  unlockAchievement:key=>unlockAch(key),
+  onSound:(kind,volume,rate)=>sfx(kind,volume,rate),
+  onTwang:()=>sfxTwang(),
+  onMessage:message=>showMsg(message),
+  spawnParticles:(x,y,z,block,count)=>spawnParts(x,y,z,block,count),
+  random:Math.random
+});
 const villagers=[];let villagerTarget=null,tradeTarget=null,villageSyncT=0;
 pMats[-2]=new THREE.MeshBasicMaterial({color:0xff8a20});avgCol[-2]=0xff8a20;
 function mobMesh(m,w,h,d,col,parent){
