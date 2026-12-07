@@ -136,6 +136,7 @@ export function createChunkMesher(context) {
     throw new TypeError('createChunkMesher requires THREE, scene and partBoxes');
   }
   let quality = 2;
+  const trackedChunks = new Set();
   const FACES = exportsFaces;
   const AOV = exportsAov;
   const QA = exportsQA;
@@ -289,6 +290,7 @@ export function createChunkMesher(context) {
 }
 
   function disposeChunkMesh(chunk) {
+    trackedChunks.delete(chunk);
     if (chunk.mesh) {
       scene.remove(chunk.mesh);
       if (chunk.mesh.geometry) chunk.mesh.geometry.dispose();
@@ -318,12 +320,18 @@ export function createChunkMesher(context) {
       chunk.wmesh = mesh;
     }
     chunk.meshed = true;
+    trackedChunks.add(chunk);
   }
   function disposeAll(world) {
-    if (!world || !world.chunks) return;
-    for (const chunk of world.chunks.values()) disposeChunkMesh(chunk);
+    const chunks = world && world.chunks
+      ? Array.from(world.chunks.values())
+      : Array.from(trackedChunks);
+    for (const chunk of chunks) disposeChunkMesh(chunk);
   }
-  return { buildMesh, makeGeo:buffer => makeGeo(THREE, buffer), meshChunk, disposeChunkMesh, disposeAll };
+  function diagnostics() {
+    return { trackedChunks:trackedChunks.size };
+  }
+  return { buildMesh, makeGeo:buffer => makeGeo(THREE, buffer), meshChunk, disposeChunkMesh, disposeAll, diagnostics };
 }
 
 const exportsFaces = FACES;

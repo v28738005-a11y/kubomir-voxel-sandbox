@@ -229,3 +229,43 @@ test('WebGL context lost/restored events are handled without disabling the game 
   expect(state.recoveryShown).toBe(true);
   expect(state.recoveryCleared).toBe(true);
 });
+
+
+test('chunk mesher tracks rendered chunks and renderer disposal clears them without world access', async ({ page }) => {
+  await page.goto('/?test-api=1', { waitUntil: 'domcontentloaded' });
+  const result = await page.evaluate(async () => {
+    const { createChunkMesher } = await import(new URL('./src/rendering/scene.js', location.href).href);
+    const mesher = createChunkMesher({
+      THREE:{},
+      scene:{add(){},remove(){}},
+      solidMat:{},waterMat:{},
+      K:(cx,cz)=>cx+','+cz,
+      CS:16,H:192,
+      ID:{},defs:[],
+      OPAQUE:new Uint8Array(256),
+      PART:new Uint8Array(256),
+      T:{},
+      partBoxes:()=>[],
+      getQuality:()=>2
+    });
+    const chunk={
+      cx:0,cz:0,
+      d:new Uint8Array(16*16*192),
+      lights:[],
+      top:new Uint8Array(16*16),
+      meshed:false
+    };
+    const world={chunks:new Map([['0,0',chunk]])};
+    mesher.meshChunk(world,chunk);
+    const before=mesher.diagnostics();
+    mesher.disposeAll();
+    return {
+      before,
+      after:mesher.diagnostics(),
+      meshed:chunk.meshed
+    };
+  });
+  expect(result.before.trackedChunks).toBe(1);
+  expect(result.after.trackedChunks).toBe(0);
+  expect(result.meshed).toBe(true);
+});

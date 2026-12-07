@@ -830,9 +830,12 @@ const audioSystem=createAudioSystem({
   getEnvironment:()=>({world,state,dimension,player:P,BIOME,SEA,exposedSky})
 });
 const {
-  init:audioInit,startMusicLoop,sfx,pop,oink,voice,noiseBurst,
-  sfxHurt,sfxEat,sfxBoom,sfxMob,sfxTwang,sfxThunder
+  init:audioInit,startMusicLoop,sfx:playSfx,pop,oink,voice,noiseBurst,
+  sfxHurt,sfxEat,sfxBoom,sfxMob,sfxTwang:playSfxTwang,sfxThunder
 }=audioSystem;
+// The legacy test facade temporarily replaces these callbacks while running
+// deterministic mechanics scenarios; keep the bindings intentionally mutable.
+let sfx=playSfx,sfxTwang=playSfxTwang;
 
 /* ================= ИКОНКИ HUD, РУКА, ДОП. ЗВУКИ ================= */
 /* иконки HUD: сердца, голод, пузыри */
