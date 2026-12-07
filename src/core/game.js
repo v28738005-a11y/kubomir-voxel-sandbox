@@ -3014,7 +3014,49 @@ function applyPlayerArrowMobHit(a,m){
   return true;
 }
 function updateArrows(dt){
-  return projectileSystem.updateArrows(dt);
+  for(let i=arrows.length-1;i>=0;i--){
+    const a=arrows[i];a.age+=dt;
+    if(a.enderPearl){
+      a.vy-=16*dt;let hit=false;const steps=Math.max(1,Math.ceil(Math.hypot(a.vx,a.vy,a.vz)*dt/.1));
+      for(let si=0;si<steps;si++){
+        const h=dt/steps;a.x+=a.vx*h;a.y+=a.vy*h;a.z+=a.vz*h;const b=world.get(Math.floor(a.x),Math.floor(a.y),Math.floor(a.z));
+        if((SOLID[b]&&!LIQ[b])||b===ID.WATER||b===ID.LAVA){hit=true;break;}
+      }
+      a.m.position.set(a.x,a.y,a.z);
+      if(hit||a.age>8||a.y<-4){landEnderPearl(a);disposeArrowMesh(a);arrows.splice(i,1);continue;}
+      continue;
+    }
+    if(a.stuck>0){a.stuck-=dt;if(a.stuck<=0||a.age>20){disposeArrowMesh(a);arrows.splice(i,1);}continue;}
+    if(!a.fireball)a.vy-=9*dt;else a.vy+=0;
+    // Шагаем мелкими отрезками, чтобы стрела не пролетала сквозь тонкий пост забора.
+    let hitSolid=false;
+    {const stp=Math.max(1,Math.ceil(Math.hypot(a.vx,a.vy,a.vz)*dt/.12));for(let si=0;si<stp;si++){a.x+=a.vx*dt/stp;a.y+=a.vy*dt/stp;a.z+=a.vz*dt/stp;if(solidAtPoint(a.x,a.y,a.z)){hitSolid=true;break;}}}
+    a.m.position.set(a.x,a.y,a.z);a.m.lookAt(a.x+a.vx,a.y+a.vy,a.z+a.vz);
+    if(hitSolid){if(a.fireball){explode(a.x,a.y,a.z,2.2);disposeArrowMesh(a);arrows.splice(i,1);continue;}a.stuck=3;sfx('wood',.4,1.6);continue;}
+    if(!a.own){
+      let hitVillager=false;for(const v of villagers.slice()){if(Math.abs(a.x-v.x)<.48&&Math.abs(a.z-v.z)<.48&&a.y>v.y&&a.y<v.y+1.95){damageVillager(v,a.dmg||3,a.x-a.vx,a.z-a.vz);hitVillager=true;break;}}
+      if(hitVillager){disposeArrowMesh(a);arrows.splice(i,1);continue;}
+    }
+    if(a.own){
+      let stopArrow=false;
+      if(!a.hitMobs)a.hitMobs=new Set();
+      for(const m of mobs.slice()){
+        if(a.hitMobs.has(m))continue;
+        if(Math.abs(a.x-m.x)<m.hw+.15&&Math.abs(a.z-m.z)<m.hw+.15&&a.y>m.y-.1&&a.y<m.y+m.h+.1){
+          stopArrow=applyPlayerArrowMobHit(a,m);break;
+        }
+      }
+      if(stopArrow){disposeArrowMesh(a);arrows.splice(i,1);continue;}
+    }
+    if(!a.own&&survival()&&!P.dead&&Math.abs(a.x-P.x)<.55&&Math.abs(a.z-P.z)<.55&&a.y>P.y&&a.y<P.y+1.85){
+      if(a.fireball)explode(a.x,a.y,a.z,2.2);
+      hurtPlayer(a.dmg||3,a.x-a.vx,a.z-a.vz,a.fireball?'Сожжён огненным шаром':a.crystal?'Поражён кристаллическим снарядом':a.poison?'Отравлен ведьмой':'Застрелен скелетом');
+      if(a.poison)P.effects.poison=Math.max(P.effects.poison||0,7);
+      if(a.crystal)P.effects.slow=Math.max(P.effects.slow||0,3.5);
+      disposeArrowMesh(a);arrows.splice(i,1);continue;
+    }
+    if(a.age>6||a.y<-5){disposeArrowMesh(a);arrows.splice(i,1);}
+  }
 }
 /* ---------- спавн ---------- */
 let mobSpawnT=2;
@@ -3532,17 +3574,8 @@ const mobSystem=createMobSystem({
 });
 const tnts=[],tntWhite=new THREE.MeshBasicMaterial({color:0xffffff});
 const projectileSystem=createProjectileSystem({
-  scene,arrows,tnts,getWorld:()=>world,getPlayer:()=>P,
-  getMobList:()=>mobs,getVillagerList:()=>villagers,mobDefinitions:MOBS,
-  IDs:ID,SOLID,LIQ,solidAtPoint,
-  landEnderPearl,explode,damageMob,damageVillager,applyPlayerArrowMobHit,hurtPlayer,
-  survival:()=>survival(),onSound:(kind,volume,rate)=>sfx(kind,volume,rate),
-  sharedGeometry:[cachedBlockGeo(ID.TNT)],
-  sharedMaterials:[solidMat,waterMat,tntWhite],
-  createTntMesh:()=>new THREE.Mesh(cachedBlockGeo(ID.TNT),solidMat),
-  isSolidAt:(x,y,z)=>!!SOLID[blockAt(x,y,z)],
-  setTntVisual:(entity,blink,scale)=>{entity.m.material=blink?tntWhite:solidMat;entity.m.scale.setScalar(scale);},
-  onTntPrime:()=>sfx('grass',.8,.5)
+  scene,sharedGeometry:[cachedBlockGeo(ID.TNT)],
+  sharedMaterials:[solidMat,waterMat,tntWhite]
 });
 function trackProjectile(projectile){
   projectileSystem.track(projectile);
@@ -3573,10 +3606,20 @@ function updateVillagers(dt,dayFactor){return villagerSystem.update(dt,dayFactor
 function openVillagerTrade(v){return villagerSystem.trade(v);}
 
 function primeTnt(x,y,z,fuse){
-  return projectileSystem.primeTnt(x,y,z,fuse);
+  world.setBlock(x,y,z,ID.AIR);
+  const m=new THREE.Mesh(cachedBlockGeo(ID.TNT),solidMat);m.position.set(x+.5,y+.5,z+.5);scene.add(m);
+  const entity={m:m,x:x+.5,y:y+.5,z:z+.5,t:fuse==null?3:fuse,vy:0};projectileSystem.track(entity);tnts.push(entity);sfx('grass',.8,.5);
 }
 function updateTnt(dt){
-  return projectileSystem.updateTnt(dt);
+  for(let i=tnts.length-1;i>=0;i--){
+    const e=tnts[i];e.t-=dt;
+    e.vy-=24*dt;const ny=e.y+e.vy*dt;
+    if(SOLID[blockAt(e.x,ny-.5,e.z)]){e.vy=0;}else e.y=ny;
+    e.m.position.set(e.x,e.y,e.z);
+    e.m.material=Math.floor(e.t*5)%2===0?tntWhite:solidMat;
+    e.m.scale.setScalar(e.t<1?1+(1-e.t)*.18:1);
+    if(e.t<=0){projectileSystem.disposeProjectile(e);tnts.splice(i,1);explode(e.x,e.y,e.z,4);}
+  }
 }
 function spawnPlayerArrow(power,bowStack,spread){
   const cp=Math.cos(P.pitch),yaw=P.yaw+(spread||0),dx=-Math.sin(yaw)*cp,dy=Math.sin(P.pitch),dz=-Math.cos(yaw)*cp,sp=12+power*22;

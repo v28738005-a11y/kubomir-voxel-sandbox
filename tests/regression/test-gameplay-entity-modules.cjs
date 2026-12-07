@@ -126,8 +126,9 @@ async function main() {
 
   let removed=0,geometryDisposed=0,materialDisposed=0;
   const shared={dispose(){throw new Error('shared material must not be disposed');}};
+  const sharedGeometry={dispose(){throw new Error('shared TNT geometry must not be disposed');}};
   const projectileSystem=projectileModule.createProjectileSystem({
-    scene:{remove(){removed++;}},sharedMaterials:[shared]
+    scene:{remove(){removed++;}},sharedGeometry:[sharedGeometry],sharedMaterials:[shared]
   });
   const projectile={mesh:{
     geometry:{dispose(){geometryDisposed++;}},
@@ -137,6 +138,11 @@ async function main() {
   assert.strictEqual(projectileSystem.disposeProjectile(projectile),true);
   assert.strictEqual(projectile.mesh,null);
   assert.deepStrictEqual([removed,geometryDisposed,materialDisposed],[1,1,1]);
+  assert.strictEqual(projectileSystem.diagnostics().owned,0);
+  const tnt={m:{geometry:sharedGeometry,material:shared}};
+  projectileSystem.track(tnt);
+  assert.strictEqual(projectileSystem.disposeAll(),1);
+  assert.strictEqual(tnt.m,null);
   assert.strictEqual(projectileSystem.diagnostics().owned,0);
 
   console.log('Gameplay and entity factory contracts passed.');
