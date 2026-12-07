@@ -371,16 +371,16 @@ git commit -m "refactor: split world generation and chunk systems"
 - Create: `src/rendering/icons.js`
 - Create: `src/rendering/hand.js`
 - Create: `src/audio/audio.js`
-- Modify: `src/core/game.js`, `src/world/chunks.js`, `src/core/extension-api.js`, rendering tests.
+- Modify: `src/core/game.js`, rendering tests, project audit and module documentation. The world chunk store and extension API remain renderer-independent; the core coordinator attaches the chunk-mesher callbacks.
 
 **Interfaces:**
-- `createRenderer({ THREE, canvas, sceneState, assets })` returns `{ renderer, scene, camera, meshChunk, disposeChunkMesh, resize, diagnostics, dispose }`.
-- `createAtlas({ documentRef, registries })` returns `{ canvas, texture, avgColors, refresh, dispose }`.
-- `createIconSystem({ atlas, registries, geometry })` returns `{ blockIcon, iconFor, itemTex, audit }`.
-- `createAudioSystem({ windowRef })` returns `{ init, startMusicLoop, sfx, stop, setVolumes }`.
+- `createRenderer({ THREE, canvas, appElement, deviceMemory, devicePixelRatio })` returns the renderer, world/sky/hand scenes and cameras, resize/diagnostics/dispose methods, and an explicit `attachChunkMesher()` boundary.
+- `createAtlas({ documentRef, registries, THREE })` returns `{ canvas, texture, avgColors, refresh, dispose }`.
+- `createIconSystem({ atlas, registries, geometry, THREE, documentRef })` returns `{ blockIcon, iconFor, itemTex, audit }` and its caches.
+- `createAudioSystem({ windowRef, getGameState, getEnvironment, initialVolumes })` returns lazy `init`/`resume`, music/SFX/ambient/weather controls, volume getters/setters, diagnostics and `stop`.
 - Chunk code consumes renderer callbacks; renderer does not import world-generation code.
 
-- [ ] **Step 1: Write failing rendering/audio module tests.** Cover icon alias resolution, block/icon silhouette consistency, canvas/atlas dimensions, mesh disposal, renderer settings, WebGL lost/restored transitions and no leaked audio graph on repeated init.
+- [x] **Step 1: Write failing rendering/audio module tests.** Cover icon alias resolution, block/icon silhouette consistency, canvas/atlas dimensions, mesh disposal, renderer settings, WebGL lost/restored transitions and no leaked audio graph on repeated init.
 - [ ] **Step 2: Run focused tests and verify failure before extraction.**
 
 Run: `npx playwright test tests/browser/rendering.spec.cjs`  
@@ -399,6 +399,8 @@ Expected: PASS with no WebGL context loss, successful context restore test, visi
 
 Run: `npm run test:all`  
 Expected: full suite and 36 hashes pass.
+
+Verification: Actions run `47850123037` — success; Node regressions/audit passed, Playwright **30/30**, all 36 world-generation baseline cases unchanged.
 
 - [ ] **Step 9: Commit Stage 5.**
 
