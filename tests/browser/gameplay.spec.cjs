@@ -118,7 +118,7 @@ test('interaction factory places and removes a two-block bed in all four orienta
   const results = await page.evaluate(async () => {
     const {createInteractionSystem} = await import(new URL('./src/gameplay/interactions.js',location.href).href);
     const directions=[[0,-1],[1,0],[0,1],[-1,0]];
-    const ids={AIR:0,BED_FOOT_0:10,BED_HEAD_0:14,BED:20};
+    const ids={AIR:0,BED_FOOT_0:10,BED_HEAD_0:14,BED_HEAD_3:17,BED:20};
     return directions.map((offset,direction) => {
       const blocks=new Map();
       const key=(x,y,z)=>[x,y,z].join(',');

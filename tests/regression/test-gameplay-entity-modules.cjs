@@ -68,7 +68,7 @@ async function main() {
   let spawnPoint={bed:{x:20,y:6,z:20}};
   const interaction=interactionModule.createInteractionSystem({
     getWorld:()=>world,getPlayer:()=>({x:100,y:6,z:100}),
-    IDs:{AIR:0,BED_FOOT_0:10,BED_HEAD_0:14,BED:20},
+    IDs:{AIR:0,BED_FOOT_0:10,BED_HEAD_0:14,BED_HEAD_3:17,BED:20},
     FD:[[0,-1],[1,0],[0,1],[-1,0]],H:192,
     defs:[],SOLID:[0,1],PART:[],LIQ:[],
     getSpawnPoint:()=>spawnPoint,setSpawnPoint:value=>{spawnPoint=value;},

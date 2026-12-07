@@ -144,13 +144,17 @@ export function createPlayerSystem(context = {}) {
     return {jumpBuffer,coyote:coyoteTimer};
   }
 
-  function updateJumpWindow(deltaSeconds,{grounded=!!player.ground,up=false,sprint=false}={}) {
+  function advanceJumpWindow(deltaSeconds,grounded = !!player.ground) {
     const dt=Math.max(0,Number(deltaSeconds)||0);
     jumpBuffer=Math.max(0,jumpBuffer-dt);
     coyoteTimer=grounded?coyoteSeconds:Math.max(0,coyoteTimer-dt);
-    const shouldJump=!!(up||jumpBuffer>0)&&(grounded||coyoteTimer>0);
+    return {jumpBuffer,coyote:coyoteTimer};
+  }
+
+  function tryBufferedJump(up = false,sprint = false) {
+    const shouldJump=!!(up||jumpBuffer>0)&&(!!player.ground||coyoteTimer>0);
     if(shouldJump){
-      player.vy=Number(getJumpVelocity()) || jumpVelocity;
+      player.vy=Number(getJumpVelocity())||jumpVelocity;
       player.ground=false;
       jumpBuffer=0;
       coyoteTimer=0;
@@ -160,6 +164,11 @@ export function createPlayerSystem(context = {}) {
     return {jumped:shouldJump,jumpBuffer,coyote:coyoteTimer,velocityY:player.vy};
   }
 
+  function updateJumpWindow(deltaSeconds,{grounded=!!player.ground,up=false,sprint=false}={}) {
+    advanceJumpWindow(deltaSeconds,grounded);
+    return tryBufferedJump(up,sprint);
+  }
+
   function resetJumpWindow() {
     jumpBuffer=0;
     coyoteTimer=0;
@@ -167,7 +176,7 @@ export function createPlayerSystem(context = {}) {
   }
 
   return {
-    collides,moveBody,solidAtPoint,jumpPress,updateJumpWindow,resetJumpWindow,
+    collides,moveBody,solidAtPoint,jumpPress,advanceJumpWindow,tryBufferedJump,updateJumpWindow,resetJumpWindow,
     snapshotJumpWindow:() => ({lastSpace,jumpBuffer,coyote:coyoteTimer})
   };
 }

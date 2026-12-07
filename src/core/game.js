@@ -12,6 +12,8 @@ import {
   createRenderer, createChunkMesher, createHandSystem
 } from '../rendering/index.js';
 import { createAudioSystem } from '../audio/audio.js';
+import { createPlayerSystem, createInventorySystem, createInteractionSystem } from '../gameplay/index.js';
+import { createMobSystem, createBossSystem, createVillagerSystem, createProjectileSystem } from '../entities/index.js';
 
 'use strict';
 if(typeof THREE==='undefined'){
@@ -893,6 +895,24 @@ const keys={},mv={x:0,y:0};
 const gamepadInput={x:0,y:0,jump:false,active:false,prevJump:false,prevAttack:false,prevUse:false,prevPause:false};
 const strHash=s=>{let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return h|0;};
 const survival=()=>gameMode==='survival';
+
+// Stateful gameplay services receive live state through getters and callbacks.
+const playerSystem=createPlayerSystem({
+  player:P,getWorld:()=>world,SOLID,PART,AIR_ID:ID.AIR,partBoxes,
+  getBlock:(x,y,z)=>gW(x,y,z),
+  inWaterAt:(x,y,z)=>inWaterAt(x,y,z),
+  inLavaAt:(x,y,z)=>inLavaAt(x,y,z),
+  isSurvival:()=>survival(),
+  setFly:value=>setFly(value),
+  getJumpVelocity:()=>8.6*(P.effects&&P.effects.jump>0?(P.effects.jumpPower===2?1.55:1.3):1)
+});
+const inventorySystem=createInventorySystem({
+  slots:inv,armor,selectedSlot:()=>sel,stackMax,itemMeta:itemMetaSafe,isBlockItem,
+  onChange:event=>{invDirty=true;statDirty=true;if(event&&/durability|equip/.test(event.type))hotbarDirty=true;},
+  onItemBroken:()=>sfx('glass',.6,1.4),
+  onEquipBlocked:()=>showMsg('Проклятие несъёмности не позволяет снять эту броню'),
+  durabilityAllowed:stack=>!(window.KubomirV9&&window.KubomirV9.durabilityChance&&!window.KubomirV9.durabilityChance(stack))
+});
 /* v5 C: сложность — 0 peaceful (нет врагов), 1 easy, 2 normal, 3 hard */
 let difficulty=2;
 function diffMul(){return difficulty<=0?0:difficulty===1?.7:difficulty===3?1.35:1;}
@@ -1180,30 +1200,27 @@ function closeJournal(){
 /* ---------- инвентарь ---------- */
 function held(){return inv[sel];}
 function addItem(id,n,dur){
-  const mx=stackMax(id);
-  if(mx>1)for(let i=0;i<36&&n>0;i++){const s=inv[i];if(s&&s.id===id&&s.n<mx){const t=Math.min(mx-s.n,n);s.n+=t;n-=t;}}
-  for(let i=0;i<36&&n>0;i++){if(!inv[i]){const t=Math.min(mx,n);inv[i]={id:id,n:t,d:dur||0};n-=t;}}
+  const remainder=inventorySystem.addItem(id,n,dur);
   invDirty=true;
   if(id===IT.DIAMOND)questProgress('miner',1);
   if(id===IT.NETHERITE_INGOT||id===IT.NETHERITE_SCRAP)questProgress('legend',1);
-  return n;
+  return remainder;
 }
 function consumeHeld(n){
-  const s=inv[sel];if(!s)return;s.n-=n;if(s.n<=0)inv[sel]=null;invDirty=true;
+  inventorySystem.consumeHeld(n);
 }
 function wearTool(amount){
-  const s=inv[sel];if(!s||isBlockItem(s.id))return;
-  const meta=itemMetaSafe(s.id);if(!meta||!meta.tool)return;
-  if(window.KubomirV9&&window.KubomirV9.durabilityChance&&!window.KubomirV9.durabilityChance(s))return;
-  s.d=(s.d||0)+amount;
-  if(meta.dur>0&&s.d>=meta.dur){inv[sel]=null;sfx('glass',.6,1.4);}
-  invDirty=true;
+  return inventorySystem.wearTool(amount);
 }
 function wearShieldStack(stack,isOffhand){
-  if(!stack)return;const meta=itemMetaSafe(stack.id);if(!meta||!meta.shield||!(meta.dur>0))return;
-  if(window.KubomirV9&&window.KubomirV9.durabilityChance&&!window.KubomirV9.durabilityChance(stack))return;
-  stack.d=(stack.d||0)+1;if(stack.d>=meta.dur){if(isOffhand)offArr[0]=null;else if(inv[sel]===stack)inv[sel]=null;sfx('glass',.6,1.4);}
-  if(isOffhand)handSystem.resetOffhand();else handSystem.resetMainHand();invDirty=true;hotbarDirty=true;
+  const definition=stack&&itemMetaSafe(stack.id);
+  const changed=inventorySystem.wearShieldStack(stack,!!isOffhand);
+  if(changed){
+    if(isOffhand&&definition&&definition.dur>0&&(stack.d||0)>=definition.dur&&offArr[0]===stack)offArr[0]=null;
+    if(isOffhand)handSystem.resetOffhand();else handSystem.resetMainHand();
+    invDirty=true;hotbarDirty=true;
+  }
+  return changed;
 }
 function toolOf(s){const meta=s&&!isBlockItem(s.id)?itemMetaSafe(s.id):null;return meta&&meta.tool?meta:null;}
 function canHarvest(id,s){
@@ -1229,78 +1246,22 @@ function getDrops(id,s){
 
 /* ---------- физика ---------- */
 function collides(x,y,z,hw,h){
-  const x0=Math.floor(x-hw),x1=Math.floor(x+hw),y0=Math.floor(y),y1=Math.floor(y+h-.001),z0=Math.floor(z-hw),z1=Math.floor(z+hw);
-  for(let yy=y0;yy<=y1;yy++)for(let zz=z0;zz<=z1;zz++)for(let xx=x0;xx<=x1;xx++){
-    const bb=world.get(xx,yy,zz);if(!SOLID[bb])continue;if(!PART[bb])return true;
-    const B=partBoxes(bb,xx,yy,zz,gW,false);
-    for(let i=0;i<B.length;i++){const q=B[i];if(x+hw>xx+q[0]&&x-hw<xx+q[3]&&y+h>yy+q[1]&&y<yy+q[4]&&z+hw>zz+q[2]&&z-hw<zz+q[5])return true;}
-  }
-  return false;
+  return playerSystem.collides(x,y,z,hw,h);
 }
-function moveBody(b,dt,hw,h){
-  b.hitX=b.hitZ=false;
-  // v6.1: при выходе из воды разрешаем step-up до 1.05 блока (берег)
-  const wetStep=(b===P)&&!P.fly&&(inWaterAt(b.x,b.y+.2,b.z)||inLavaAt(b.x,b.y+.2,b.z));
-  const stepH=wetStep?1.05:.5001;
-  const canStep=()=> (b.ground||wetStep)&&(b.vy<=0.15);
-  const nx=b.x+b.vx*dt;
-  if(collides(nx,b.y,b.z,hw,h)){
-    if(canStep()&&!collides(nx,b.y+stepH,b.z,hw,h)&&!collides(b.x,b.y+stepH,b.z,hw,h)){b.x=nx;b.y+=stepH;if(wetStep)b.vy=Math.max(b.vy,2.2);}
-    else{b.vx=0;b.hitX=true;}
-  }else b.x=nx;
-  const nz=b.z+b.vz*dt;
-  if(collides(b.x,b.y,nz,hw,h)){
-    if(canStep()&&!collides(b.x,b.y+stepH,nz,hw,h)&&!collides(b.x,b.y+stepH,b.z,hw,h)){b.z=nz;b.y+=stepH;if(wetStep)b.vy=Math.max(b.vy,2.2);}
-    else{b.vz=0;b.hitZ=true;}
-  }else b.z=nz;
-  // Sweep the vertical movement in small slices. This prevents fast falls from
-  // skipping half-block collision shapes and gives the ground probe a stable result.
-  const dy=b.vy*dt;
-  const ySteps=Math.max(1,Math.ceil(Math.abs(dy)/.12));
-  const yStep=dy/ySteps;
-  let yBlocked=false;
-  for(let yi=0;yi<ySteps;yi++){
-    if(Math.abs(yStep)<1e-9)break;
-    const ny=b.y+yStep;
-    if(collides(b.x,ny,b.z,hw,h)){
-      yBlocked=true;
-      if(yStep<0){
-        b.ground=true;
-        const cy=Math.floor(ny*2)/2+.5001;
-        if(!collides(b.x,cy,b.z,hw,h))b.y=cy;
-        else{let fy=Math.floor(ny)+1.0001;while(collides(b.x,fy,b.z,hw,h)&&fy<ny+3)fy+=0.5;b.y=fy;}
-        // Critical fix: clear accumulated downward velocity on landing.
-        // Otherwise gravity keeps accelerating the stationary player to terminal speed,
-        // and walking off an edge causes an apparently instantaneous fall.
-        b.vy=0;
-      }else{b.ground=false;b.vy=0;}
-      break;
-    }
-    b.y=ny;
-  }
-  if(!yBlocked){
-    b.ground=b.vy<=0&&collides(b.x,b.y-.02,b.z,hw,h);
-    // The support probe can detect a floor before the next movement slice collides.
-    if(b.ground)b.vy=0;
-  }
+function moveBody(body,dt,hw,h){
+  return playerSystem.moveBody(body,dt,hw,h);
 }
 const blockAt=(x,y,z)=>world.get(Math.floor(x),Math.floor(y),Math.floor(z));
 // Точка внутри твёрдой формы блока (для забора/ступеней/дверей — по реальным боксам, а не по всей клетке).
 function solidAtPoint(x,y,z){
-  const ix=Math.floor(x),iy=Math.floor(y),iz=Math.floor(z),b=world.get(ix,iy,iz);
-  if(!SOLID[b])return false;if(!PART[b])return true;
-  const B=partBoxes(b,ix,iy,iz,gW,false),fx=x-ix,fy=y-iy,fz=z-iz;
-  for(let i=0;i<B.length;i++){const q=B[i];if(fx>=q[0]&&fx<=q[3]&&fy>=q[1]&&fy<=q[4]&&fz>=q[2]&&fz<=q[5])return true;}
-  return false;
+  return playerSystem.solidAtPoint(x,y,z);
 }
 const inWaterAt=(x,y,z)=>blockAt(x,y,z)===ID.WATER;
 const inLavaAt=(x,y,z)=>blockAt(x,y,z)===ID.LAVA;
-let lastSpace=0,jumpBuf=0,coyote=0;
+
 function setFly(v){P.fly=v;P.vy=0;$('flyTag').classList.toggle('hidden',!v);$('tDown').classList.toggle('hidden',!v);}
 function jumpPress(){
-  const n=performance.now();
-  if(!survival()&&n-lastSpace<280)setFly(!P.fly);
-  lastSpace=n;jumpBuf=.10;
+  return playerSystem.jumpPress();
 }
 
 /* v7: нативный Gamepad API — левый стик, правый стик, A, LT/RT и Start. */
@@ -1388,6 +1349,7 @@ function respawn(){
   for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){const cx=(Math.floor(sp.x)>>4)+dx,cz=(Math.floor(sp.z)>>4)+dz;if(!world.chunks.has(K(cx,cz)))world.genChunk(cx,cz);}
   // v5: respawn — сброс полёта
   Object.assign(P,{x:sp.x,y:sp.y,z:sp.z,vx:0,vy:0,vz:0,hp:20,food:20,sat:5,exh:0,air:10,invuln:2,maxY:sp.y,dead:false,pitch:0});
+  playerSystem.resetJumpWindow();
   setFly(false);
   while(collides(P.x,P.y,P.z,.3,1.8)&&P.y<H-3)P.y++;
   statDirty=true;show('dead',false);show('hud',true);show('touch',IS_TOUCH);state='play';lockPointer();
@@ -1426,7 +1388,7 @@ function updatePlayer(dt){
   P.vx+=(wx*sp-P.vx)*k;P.vz+=(wz*sp-P.vz)*k;
   const up=keys.Space||keys.jump||gamepadInput.jump,down=shift||keys.down;
   if(window.KubomirV9&&window.KubomirV9.boatControl)window.KubomirV9.boatControl(dt,wx,wz);
-  jumpBuf=Math.max(0,jumpBuf-dt);coyote=P.ground?.15:Math.max(0,coyote-dt);
+  playerSystem.advanceJumpWindow(dt,P.ground);
   if(P.fly){
     P.vy+=(((up?1:0)-(down?1:0))*(ctrl?14:8)-P.vy)*Math.min(1,dt*10);
   }else if(wet){
@@ -1442,7 +1404,7 @@ function updatePlayer(dt){
   }else{
     const gliding=window.KubomirV9&&window.KubomirV9.updateGlide?window.KubomirV9.updateGlide(dt,up):false;
     if(!gliding){const grav=P.effects&&P.effects.slowfall>0?7:(dimension==='aether'?13:28);P.vy-=grav*dt;if(P.vy<-52)P.vy=-52;}
-    if((up||jumpBuf>0)&&(P.ground||coyote>0)){P.vy=8.6*(P.effects&&P.effects.jump>0?(P.effects.jumpPower===2?1.55:1.3):1);P.ground=false;jumpBuf=0;coyote=0;P.exh+=sprint?.2:.05;}
+    playerSystem.tryBufferedJump(up,sprint);
   }
   const steps=Math.max(1,Math.ceil(dt/.0167)),h=dt/steps;
   // v5: верховая езда — игрок следует за лошадью, скорость ×1.6
@@ -1557,49 +1519,28 @@ function updateBreak(dt){
   crackMesh.visible=true;fitBoxToBlock(crackMesh,brk.x,brk.y,brk.z,target.b,1.008);
   cTexCr.offset.x=Math.min(9,Math.floor(brk.p*10))*.1;
 }
-function isBedPart(id){return id>=ID.BED_FOOT_0&&id<=ID.BED_HEAD_3;}
+function isBedPart(id){
+  return interactionSystem.isBedPart(id);
+}
 function bedPartInfo(x,y,z,id){
-  if(!isBedPart(id))return null;
-  const head=id>=ID.BED_HEAD_0,dir=head?id-ID.BED_HEAD_0:id-ID.BED_FOOT_0,d=FD[dir];
-  const fx=head?x-d[0]:x,fz=head?z-d[1]:z;
-  return {x:fx,y:y,z:fz,dir:dir,hx:fx+d[0],hz:fz+d[1]};
+  return interactionSystem.bedPartInfo(x,y,z,id);
 }
 function removeBedPair(x,y,z,id){
-  const info=bedPartInfo(x,y,z,id);if(!info)return false;
-  const head=id>=ID.BED_HEAD_0,mate=head?ID.BED_FOOT_0+info.dir:ID.BED_HEAD_0+info.dir;
-  const mx=head?info.x:info.hx,mz=head?info.z:info.hz;
-  if(world.get(mx,y,mz)===mate)world.setBlock(mx,y,mz,ID.AIR);
-  if(spawnPoint&&spawnPoint.bed&&spawnPoint.bed.x===info.x&&spawnPoint.bed.y===y&&spawnPoint.bed.z===info.z)spawnPoint=null;
-  return info;
+  return interactionSystem.removeBedPair(x,y,z,id);
 }
 function bedCellCanOccupy(x,y,z){
-  if(!world.loaded(x,z))world.genChunk(x>>4,z>>4);
-  const b=world.get(x,y,z),below=world.get(x,y-1,z);
-  return (b===ID.AIR||(defs[b]&&defs[b].cross))&&SOLID[below]&&!PART[below]&&!LIQ[below];
+  return interactionSystem.bedCellCanOccupy(x,y,z);
 }
 function placeBedCells(x,y,z){
-  if(y<1||y>=H-1)return false;
-  const dir=yawFace(),d=FD[dir],hx=x+d[0],hz=z+d[1];
-  if(!world.loaded(x,z))world.genChunk(x>>4,z>>4);
-  if(!world.loaded(hx,hz))world.genChunk(hx>>4,hz>>4);
-  if(!bedCellCanOccupy(x,y,z)||!bedCellCanOccupy(hx,y,hz))return false;
-  const overlaps=(cx,cz)=>cx+1>P.x-.3&&cx<P.x+.3&&cz+1>P.z-.3&&cz<P.z+.3&&y+.68>P.y&&y<P.y+1.8;
-  if(overlaps(x,z)||overlaps(hx,hz))return false;
-  if(!world.setBlock(x,y,z,ID.BED_FOOT_0+dir))return false;
-  if(!world.setBlock(hx,y,hz,ID.BED_HEAD_0+dir)){world.setBlock(x,y,z,ID.AIR);return false;}
-  return true;
+  return interactionSystem.placeBedCells(x,y,z);
 }
 function placeBlock(){
-  const s=held(),b=s?placeableBlockId(s.id):null;if(!s||b===null||!target)return;
+  const stack=held(),blockId=stack?placeableBlockId(stack.id):null;
+  if(!stack||blockId===null||!target)return;
   const x=target.x+target.nx,y=target.y+target.ny,z=target.z+target.nz;
-  if(y<0||y>=H)return;
-  if(b===ID.BED){if(placeBedCells(x,y,z)){sfx('wood',.9,.8);swing=1;if(survival())consumeHeld(1);}else showMsg('Для кровати нужны две свободные клетки и твёрдая опора под обеими частями');return;}
-  const cur=world.get(x,y,z);
-  if(cur!==ID.AIR&&!LIQ[cur]&&(!defs[cur]||!defs[cur].cross))return; // bugfix: defs[cur] guard
-  if(SOLID[b]&&x+1>P.x-.3&&x<P.x+.3&&z+1>P.z-.3&&z<P.z+.3&&y+1>P.y&&y<P.y+1.8)return;
-  if(defs[b].cross&&(!SOLID[world.get(x,y-1,z)]||LIQ[world.get(x,y-1,z)]))return;
-  const pb=(b===ID.STAIRP||b===ID.STAIRC)?b+yawFace():b;
-  if(world.setBlock(x,y,z,pb)){sfx(defs[pb].snd,.9,.8);swing=1;if(survival()){consumeHeld(1);if(SOLID[pb])questProgress('shelter',1);}}
+  return interactionSystem.placeBlockAt(x,y,z,blockId,{
+    resolveBlockId:id=>(id===ID.STAIRP||id===ID.STAIRC)?id+yawFace():id
+  });
 }
 function yawFace(){const dx=-Math.sin(P.yaw),dz=-Math.cos(P.yaw);return Math.abs(dz)>=Math.abs(dx)?(dz<0?0:2):(dx>0?1:3);}
 function placeDoor(){
@@ -1971,7 +1912,7 @@ function throwEnderPearl(){
   const cp=Math.cos(P.pitch),dx=-Math.sin(P.yaw)*cp,dy=Math.sin(P.pitch),dz=-Math.cos(P.yaw)*cp;
   const sx=camera.position.x+dx*.45,sy=camera.position.y+dy*.45,sz=camera.position.z+dz*.45;
   const mesh=new THREE.Mesh(new THREE.SphereGeometry(.17,10,8),new THREE.MeshBasicMaterial({color:0x39c7a0}));scene.add(mesh);
-  arrows.push({m:mesh,x:sx,y:sy,z:sz,vx:dx*15,vy:dy*15+1.1,vz:dz*15,age:0,stuck:0,own:true,enderPearl:true});
+  trackProjectile({m:mesh,x:sx,y:sy,z:sz,vx:dx*15,vy:dy*15+1.1,vz:dz*15,age:0,stuck:0,own:true,enderPearl:true});
   if(survival())consumeHeld(1);pearlCooldown=1.0;sfx('glass',.8,1.35);swing=.45;return true;
 }
 function landEnderPearl(a){
@@ -2542,18 +2483,24 @@ function loadSave(){
 
 /* ---------- броня, лук, вёдра, земледелие, сундук, кровать ---------- */
 const NOARMOR={'Утонул':1,'Умер от голода':1,'Упал в бездну':1,'Разбился при падении':1,'Сгорел в лаве':1};
-function armorDef(){let d=0;for(const a of armor)if(a&&items[a.id])d+=items[a.id].def||0;return d;}
+function armorDef(){
+  return inventorySystem.armorDefinition();
+}
 function wearArmor(){
-  for(let i=0;i<4;i++){const a=armor[i];if(!a)continue;const meta=itemMetaSafe(a.id);if(!meta||meta.armor!==i)continue;if(window.KubomirV9&&window.KubomirV9.durabilityChance&&!window.KubomirV9.durabilityChance(a))continue;a.d=(a.d||0)+1;if(meta.dur>0&&a.d>=meta.dur){armor[i]=null;sfx('glass',.6,1.4);}}
-  invDirty=true;statDirty=true;
+  return inventorySystem.wearArmor();
 }
 function equipArmor(){
-  const s=held();if(!s)return;const meta=itemMetaSafe(s.id);if(!meta||!Number.isInteger(meta.armor)||meta.armor<0||meta.armor>3)return;
-  const slot=meta.armor,old=armor[slot];
-  if(old&&old.ench&&old.ench.curse_binding){showMsg('Проклятие несъёмности не позволяет снять эту броню');return;}
-  armor[slot]=s;inv[sel]=old;invDirty=true;statDirty=true;sfx('stone',.6,1.5);showMsg('Надето: '+meta.name);
+  const stack=held(),definition=stack&&itemMetaSafe(stack.id);
+  const equipped=inventorySystem.equipArmor();
+  if(equipped){
+    sfx('stone',.6,1.5);
+    showMsg('Надето: '+(definition&&definition.name||'броня'));
+  }
+  return equipped;
 }
-function wearItem(i,n){const s=inv[i];if(!s)return;const meta=itemMetaSafe(s.id);if(!meta||!(meta.dur>0))return;if(window.KubomirV9&&window.KubomirV9.durabilityChance&&!window.KubomirV9.durabilityChance(s))return;s.d=(s.d||0)+n;if(s.d>=meta.dur){inv[i]=null;sfx('glass',.6,1.4);}invDirty=true;}
+function wearItem(index,amount){
+  return inventorySystem.wearItem(index,amount);
+}
 function releaseBow(power){
   if(power<.2)return;
   const bw=held();if(!bw||bw.id!==IT.BOW)return;
@@ -2577,31 +2524,10 @@ function raycastLiquid(maxD){
   return null;
 }
 function useBucket(){
-  const s=held();if(!s)return;
-  if(s.id===IT.BUCKET){
-    const l=raycastLiquid(5);if(!l)return;
-    const gathered=collectFluidPool(world,l.x,l.y,l.z,l.b,12000),picked=gathered.cells;
-    if(!picked.length)return;
-    for(const [cx,cy,cz] of picked){world.setBlock(cx,cy,cz,ID.AIR);world.flows.delete(cx+','+cy+','+cz);}
-    inv[sel]={id:l.b===ID.WATER?IT.BUCKET_W:IT.BUCKET_L,n:1,d:0};invDirty=true;
-    showMsg(gathered.pool?'Ведро собрало весь связанный разлив ('+picked.length+' блоков)':'Ведро наполнено');
-    sfx('water',.8,1);swing=1;
-  }else if(target){
-    const x=target.x+target.nx,y=target.y+target.ny,z=target.z+target.nz,cur=world.get(x,y,z);
-    const placed=s.id===IT.BUCKET_W?ID.WATER:ID.LAVA,other=placed===ID.WATER?ID.LAVA:ID.WATER;
-    if(cur===other){const solid=placed===ID.WATER&&cur===ID.LAVA?ID.OBSIDIAN:ID.COBBLE;world.setBlock(x,y,z,solid);inv[sel]={id:IT.BUCKET,n:1,d:0};invDirty=true;showMsg(solid===ID.OBSIDIAN?'Образовался обсидиан':'Вода и лава образовали булыжник');sfx('stone',.8,.8);return;}
-    if(cur!==ID.AIR&&!defs[cur].cross)return;
-    if(world.setBlock(x,y,z,placed))registerFluid(x,y,z,placed,0);
-    inv[sel]={id:IT.BUCKET,n:1,d:0};invDirty=true;sfx('water',.8,.8);swing=1;
-  }
+  return interactionSystem.useBucket();
 }
 function bedSpawnSpot(info){
-  const d=FD[info.dir],side=[-d[1],d[0]],candidates=[
-    [info.x-d[0],info.z-d[1]],[info.hx+d[0],info.hz+d[1]],
-    [info.x+side[0],info.z+side[1]],[info.x-side[0],info.z-side[1]]
-  ];
-  for(const q of candidates){const x=q[0],z=q[1];if(!world.loaded(x,z))world.genChunk(x>>4,z>>4);const floor=world.get(x,info.y-1,z),feet=world.get(x,info.y,z),head=world.get(x,info.y+1,z);if(!SOLID[floor]||PART[floor]||LIQ[floor]||LIQ[feet]||LIQ[head])continue;const sx=x+.5,sz=z+.5;if(!collides(sx,info.y,sz,.3,1.8))return {x:sx,y:info.y,z:sz};}
-  return null;
+  return interactionSystem.bedSpawnSpot(info);
 }
 function useBed(t){
   const id=t.b;let info=bedPartInfo(t.x,t.y,t.z,id);
@@ -2659,6 +2585,24 @@ function updateCrops(dt){
    отступает, если потерял связь с источником. Бюджет ограничивает нагрузку. */
 const fluidSystem = createFluidSystem({ ID, LIQ, defs, H, getWorld: () => world });
 const { collectFluidPool, registerFluid, updateFluids } = fluidSystem;
+
+const interactionSystem=createInteractionSystem({
+  getWorld:()=>world,getPlayer:()=>P,
+  IDs:ID,ITEM_IDS:IT,FD,H,defs,SOLID,PART,LIQ,
+  getSpawnPoint:()=>spawnPoint,setSpawnPoint:value=>{spawnPoint=value;},
+  yawFace,collectFluidPool,registerFluid,
+  getRaycastLiquid:raycastLiquid,
+  getHeld:held,setHeld:stack=>{inv[sel]=stack;},
+  getFlows:()=>world&&world.flows,
+  onInventoryChange:()=>{invDirty=true;hotbarDirty=true;},
+  onMessage:message=>showMsg(message),
+  onSound:(kind,volume,rate)=>sfx(kind,volume,rate),
+  onSwing:()=>{swing=1;},
+  isSurvival:()=>survival(),consumeHeld,
+  onQuestProgress:(key,amount)=>questProgress(key,amount),
+  collides:(x,y,z,hw,height)=>collides(x,y,z,hw,height),
+  getTarget:()=>target,placeableBlockId
+});
 // World and fluid systems are assembled from explicit dependencies; generation is renderer-agnostic.
 worldRuntime = createWorldClass({
   ID, IT, BIOME, BNAME, CS, H, CH, SEA, defs, SOLID, OPAQUE, LIQ, PART,
@@ -2811,7 +2755,7 @@ function updateEntityShadow(sh,x,y,z,dt,force){
 }
 const playerShadow=makeShadow(1.0);
 
-function spawnMob(type,x,y,z){
+function spawnMobImpl(type,x,y,z){
   const d=MOBS[type];if(!d||!MODEL[type])return null;
   const m={type:type,mats:[],legs:[],arms:[],x:x,y:y,z:z,vx:0,vy:0,vz:0,yaw:Math.random()*6.28,ty:0,timer:1,walk:false,anim:0,ground:false,hp:d.hp,flash:0,cd:1,fuse:0,panic:0,burnT:0,idle:5+Math.random()*10,lastK:-1,hitX:false,hitZ:false,hw:d.hw,h:d.h,shoot:2,angry:0};
   m.g=buildMob(type,m);m.g.position.set(x,y,z);scene.add(m.g);
@@ -2819,16 +2763,15 @@ function spawnMob(type,x,y,z){
   if(window.KubomirV9&&window.KubomirV9.onMobSpawn)window.KubomirV9.onMobSpawn(m);
   return m;
 }
-function removeMob(m){
+function removeMobImpl(m){
   scene.remove(m.g);m.g.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose();});
   if(m.shadow){scene.remove(m.shadow);if(m.shadow.material)m.shadow.material.dispose();}
   const i=mobs.indexOf(m);if(i>=0)mobs.splice(i,1);
 }
-function clearMobs(){
-  while(mobs.length)removeMob(mobs[0]);
-  while(arrows.length){const a=arrows.pop();scene.remove(a.m);if(a.m.geometry)a.m.geometry.dispose();if(a.m.material&&a.m.material!==solidMat&&a.m.material!==waterMat)a.m.material.dispose();}
-  while(tnts.length)scene.remove(tnts.pop().m);
-  activeBoss=null;bossZones=[];if(typeof updateBossBar==='function')updateBossBar(null);
+function clearMobsImpl(){
+  while(mobs.length)removeMobImpl(mobs[mobs.length-1]);
+  projectileSystem.disposeAll(arrows);
+  arrows.length=0;
 }
 function rayBox(ox,oy,oz,dx,dy,dz,mn,mx){
   let t0=0,t1=1e9;const o=[ox,oy,oz],d=[dx,dy,dz];
@@ -3010,7 +2953,7 @@ function spawnAetherQueen(site){
 }
 function shootAetherBolt(m){
   const dx=P.x-m.x,dy=P.y+1-m.y-1,dz=P.z-m.z,len=Math.hypot(dx,dy,dz)||1,mesh=new THREE.Mesh(new THREE.IcosahedronGeometry(.22,1),new THREE.MeshBasicMaterial({color:0xb7eaff}));
-  scene.add(mesh);arrows.push({m:mesh,x:m.x,y:m.y+1,z:m.z,vx:dx/len*13,vy:dy/len*13,vz:dz/len*13,age:0,stuck:0,own:false,fireball:false,crystalBolt:true,dmg:diffDmg(5)});sfx('glass',.45,1.5);
+  scene.add(mesh);trackProjectile({m:mesh,x:m.x,y:m.y+1,z:m.z,vx:dx/len*13,vy:dy/len*13,vz:dz/len*13,age:0,stuck:0,own:false,fireball:false,crystalBolt:true,dmg:diffDmg(5)});sfx('glass',.45,1.5);
 }
 function updateEndDragonAI(m,dt){
   if(!m||m.hp<=0)return;
@@ -3040,7 +2983,7 @@ function updateAetherQueenAI(m,dt){
   updateBossBar(m);m.orbit+=dt*.7;const tx=4.5+Math.cos(m.orbit)*4,tz=4.5+Math.sin(m.orbit)*4,ty=99+Math.sin(m.orbit*1.6)*2;
   m.x+=(tx-m.x)*Math.min(1,dt*1.5);m.z+=(tz-m.z)*Math.min(1,dt*1.5);m.y+=(ty-m.y)*Math.min(1,dt*1.2);m.yaw=Math.atan2(P.x-m.x,P.z-m.z);
   m.bossAtk-=dt;m.summonT-=dt;if(phase>=2&&m.summonT<=0){const cnt=mobs.filter(o=>o.type==='aether_wisp').length;if(cnt<3){for(let i=0;i<2&&cnt+i<3;i++){const a=Math.random()*Math.PI*2,w=spawnMob('aether_wisp',m.x+Math.cos(a)*3,m.y+1,m.z+Math.sin(a)*3);if(w){w.angry=60;w.shoot=1.5;}}}m.summonT=phase===3?5:7;}
-  if(m.bossAtk<=0){if(phase===1){shootAetherBolt(m);m.bossAtk=1.6;}else if(phase===2){shootAetherBolt(m);if(Math.random()<.5)shootAetherBolt(m);m.bossAtk=1.3;}else{for(let i=-1;i<=1;i++){const dx=P.x-m.x,dz=P.z-m.z,a=Math.atan2(dx,dz)+i*.32,l=Math.hypot(dx,dz)||1;const mesh=new THREE.Mesh(new THREE.IcosahedronGeometry(.25,1),new THREE.MeshBasicMaterial({color:0xffdf9b}));scene.add(mesh);arrows.push({m:mesh,x:m.x,y:m.y+1,z:m.z,vx:Math.sin(a)*12,vy:(P.y-m.y)*.4,vz:Math.cos(a)*12,age:0,stuck:0,own:false,fireball:false,crystalBolt:true,dmg:diffDmg(7)});}bossZones.push({x:P.x,y:P.y,z:P.z,r:4.5,t:1.0,dmg:diffDmg(7),label:'Эфира'});P.vy=Math.max(P.vy,3.5);m.bossAtk=2.2;}}
+  if(m.bossAtk<=0){if(phase===1){shootAetherBolt(m);m.bossAtk=1.6;}else if(phase===2){shootAetherBolt(m);if(Math.random()<.5)shootAetherBolt(m);m.bossAtk=1.3;}else{for(let i=-1;i<=1;i++){const dx=P.x-m.x,dz=P.z-m.z,a=Math.atan2(dx,dz)+i*.32,l=Math.hypot(dx,dz)||1;const mesh=new THREE.Mesh(new THREE.IcosahedronGeometry(.25,1),new THREE.MeshBasicMaterial({color:0xffdf9b}));scene.add(mesh);trackProjectile({m:mesh,x:m.x,y:m.y+1,z:m.z,vx:Math.sin(a)*12,vy:(P.y-m.y)*.4,vz:Math.cos(a)*12,age:0,stuck:0,own:false,fireball:false,crystalBolt:true,dmg:diffDmg(7)});}bossZones.push({x:P.x,y:P.y,z:P.z,r:4.5,t:1.0,dmg:diffDmg(7),label:'Эфира'});P.vy=Math.max(P.vy,3.5);m.bossAtk=2.2;}}
   m.anim+=dt*4;for(let i=0;i<m.arms.length;i++)m.arms[i].rotation.z=Math.sin(m.anim+(i?Math.PI:0))*.32;
   m.g.position.set(m.x,m.y,m.z);m.g.rotation.y=m.yaw+Math.PI;m.g.scale.setScalar(1.25+Math.sin(m.anim*1.5)*.035);
   const flash=m.flash>0;m.flash=Math.max(0,m.flash-dt*3);for(const e of m.mats){e.mat.color.copy(e.base);if(flash)e.mat.color.lerp(new THREE.Color(1,1,.7),.65);}
@@ -3059,7 +3002,7 @@ function bossFireVolley(m,n){
     const dx=-Math.sin(ang),dz=-Math.cos(ang);
     const me=new THREE.Mesh(new THREE.SphereGeometry(.32,8,8),new THREE.MeshBasicMaterial({color:0xff5520}));
     scene.add(me);
-    arrows.push({m:me,x:m.x+dx*.8,y:m.y+1.8,z:m.z+dz*.8,vx:dx*sp,vy:.4+Math.random()*.6,vz:dz*sp,age:0,stuck:0,own:false,fireball:true,dmg:diffDmg(7)});
+    trackProjectile({m:me,x:m.x+dx*.8,y:m.y+1.8,z:m.z+dz*.8,vx:dx*sp,vy:.4+Math.random()*.6,vz:dz*sp,age:0,stuck:0,own:false,fireball:true,dmg:diffDmg(7)});
   }
   sfx('glass',.7,.5);
 }
@@ -3181,30 +3124,21 @@ function updateBossAI(m,dt){
   }
 }
 function updateBossSystem(dt){
-  updateBossZones(dt);
-  // AI боссов всех измерений.
-  for(const m of mobs){
-    if(m.type==='nether_warden')updateBossAI(m,dt);
-    else if(m.type==='end_dragon')updateEndDragonAI(m,dt);
-    else if(m.type==='aether_queen')updateAetherQueenAI(m,dt);
-  }
-  if(!world||!world._bossSites||P.dead)return;
-  // Дракон должен быть доступен и в творческом режиме: игрок может прийти
-  // на центральный остров и начать бой без переключения режима игры.
-  if(dimension==='end'){if(mobs.some(m=>m.type==='end_dragon'))return;for(const site of world._bossSites){if(bossDefeated[site.key])continue;if(Math.hypot(P.x-site.x,P.z-site.z)<32&&Math.abs(P.y-65)<40){spawnEndDragon(site);break;}}return;}
-  if(!survival())return;
-  if(dimension==='aether'){if(mobs.some(m=>m.type==='aether_queen'))return;for(const site of world._bossSites){if(bossDefeated[site.key])continue;if(Math.hypot(P.x-site.x,P.z-site.z)<16&&Math.abs(P.y-site.y)<18){spawnAetherQueen(site);break;}}return;}
-  if(dimension!=='nether')return;
-  if(mobs.some(m=>m.type==='nether_warden'))return;
-  for(const site of world._bossSites){
-    if(bossDefeated[site.key])continue;
-    const dist=Math.hypot(P.x-site.x,P.z-site.z);
-    if(dist<18&&Math.abs(P.y-site.y)<10){
-      spawnNetherWarden(site);
-      break;
-    }
-  }
+  return bossSystem.update(dt);
 }
+const bossSystem=createBossSystem({
+  mobs,definitions:MOBS,updateBossZones,
+  updateBoss:(mob,dt)=>{
+    if(mob.type==='nether_warden')updateBossAI(mob,dt);
+    else if(mob.type==='end_dragon')updateEndDragonAI(mob,dt);
+    else if(mob.type==='aether_queen')updateAetherQueenAI(mob,dt);
+  },
+  spawnDragon:spawnEndDragon,spawnQueen:spawnAetherQueen,spawnWarden:spawnNetherWarden,
+  getWorld:()=>world,getPlayer:()=>P,getDimension:()=>dimension,
+  isSurvival:()=>survival(),isDead:()=>P.dead,
+  isDefeated:key=>!!bossDefeated[key]
+});
+
 function explode(x,y,z,r){
   const R=Math.ceil(r);
   for(let dz=-R;dz<=R;dz++)for(let dy=-R;dy<=R;dy++)for(let dx=-R;dx<=R;dx++){
@@ -3228,15 +3162,12 @@ function shootArrow(m,target){
   const sx=m.x,sy=m.y+1.5,sz=m.z,tx=target?target.x:P.x,ty=target?target.y+1.2:P.y+1.2,tz=target?target.z:P.z,dx=tx-sx,dy=ty-sy,dz=tz-sz,d=Math.hypot(dx,dy,dz)||1,sp=20;
   const me=new THREE.Mesh(new THREE.BoxGeometry(.06,.06,.7),new THREE.MeshBasicMaterial({color:0x6a4a28}));
   scene.add(me);
-  arrows.push({m:me,x:sx,y:sy,z:sz,vx:dx/d*sp,vy:dy/d*sp+d*.12,vz:dz/d*sp,age:0,stuck:0,poison:m.type==='bog_witch',crystal:m.type==='crystal_guard',dmg:m.type==='crystal_guard'?5:3});
+  trackProjectile({m:me,x:sx,y:sy,z:sz,vx:dx/d*sp,vy:dy/d*sp+d*.12,vz:dz/d*sp,age:0,stuck:0,poison:m.type==='bog_witch',crystal:m.type==='crystal_guard',dmg:m.type==='crystal_guard'?5:3});
   sfxTwang();
 }
-function shootFireball(m,target){const sx=m.x,sy=m.y+1.1,sz=m.z,tx=target?target.x:P.x,ty=target?target.y+1.0:P.y+1.0,tz=target?target.z:P.z,dx=tx-sx,dy=ty-sy,dz=tz-sz,d=Math.hypot(dx,dy,dz)||1,sp=11;const me=new THREE.Mesh(new THREE.SphereGeometry(.28,8,8),new THREE.MeshBasicMaterial({color:0xff7b24}));scene.add(me);arrows.push({m:me,x:sx,y:sy,z:sz,vx:dx/d*sp,vy:dy/d*sp,vz:dz/d*sp,age:0,stuck:0,own:false,fireball:true,dmg:6});}
-function disposeArrowMesh(a){
-  // bugfix: освобождать geometry/material стрел и файрболов
-  if(!a||!a.m)return;scene.remove(a.m);
-  if(a.m.geometry)a.m.geometry.dispose();
-  if(a.m.material&&a.m.material!==solidMat&&a.m.material!==waterMat){if(Array.isArray(a.m.material))a.m.material.forEach(m=>m.dispose());else a.m.material.dispose();}
+function shootFireball(m,target){const sx=m.x,sy=m.y+1.1,sz=m.z,tx=target?target.x:P.x,ty=target?target.y+1.0:P.y+1.0,tz=target?target.z:P.z,dx=tx-sx,dy=ty-sy,dz=tz-sz,d=Math.hypot(dx,dy,dz)||1,sp=11;const me=new THREE.Mesh(new THREE.SphereGeometry(.28,8,8),new THREE.MeshBasicMaterial({color:0xff7b24}));scene.add(me);trackProjectile({m:me,x:sx,y:sy,z:sz,vx:dx/d*sp,vy:dy/d*sp,vz:dz/d*sp,age:0,stuck:0,own:false,fireball:true,dmg:6});}
+function disposeArrowMesh(projectile){
+  return projectileSystem.disposeProjectile(projectile);
 }
 function applyPlayerArrowMobHit(a,m){
   if(!a.hitMobs)a.hitMobs=new Set();
@@ -3299,7 +3230,7 @@ function nearTorch(x,y,z){
   for(const l of c.lights)if(Math.abs(l[0]-x)<8&&Math.abs(l[1]-y)<6&&Math.abs(l[2]-z)<8)return true;
   return false;
 }
-function trySpawnMob(dayF){
+function trySpawnMobImpl(dayF){
   // v5: улучшенная логика спавна — лимиты, биомы, глубина, свет
   let hostile=0,passive=0,bats=0,slimes=0,ghasts=0,piglins=0;
   for(const m of mobs){
@@ -3454,12 +3385,12 @@ function trySpawnMob(dayF){
 }
 /* ---------- обновление ---------- */
 const deadVillagerKeys=new Set(),villagerFlashColor=new THREE.Color(1,.25,.25);
-function removeVillager(v,dead=false){
+function removeVillagerImpl(v,dead=false){
   if(!v)return;if(dead)deadVillagerKeys.add(v.key);
   scene.remove(v.g);v.g.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose();}});
   const i=villagers.indexOf(v);if(i>=0)villagers.splice(i,1);
 }
-function damageVillager(v,dmg,fx,fz){
+function damageVillagerImpl(v,dmg,fx,fz){
   if(!v||v.hp<=0)return;v.hp-=dmg;v.flash=.28;v.panic=8;v.goalT=0;
   const dx=v.x-fx,dz=v.z-fz,l=Math.hypot(dx,dz)||1;v.vx+=dx/l*4.5;v.vz+=dz/l*4.5;if(v.ground)v.vy=3.5;
   sfx('wood',.65,1.25);
@@ -3470,8 +3401,8 @@ function damageVillager(v,dmg,fx,fz){
     showMsg('Житель погиб');removeVillager(v,true);
   }
 }
-function clearVillagers(){while(villagers.length)removeVillager(villagers[villagers.length-1]);}
-function spawnVillager(key,x,y,z,job){
+function clearVillagersImpl(){while(villagers.length)removeVillager(villagers[villagers.length-1]);}
+function spawnVillagerImpl(key,x,y,z,job){
   const g=new THREE.Group(),legs=[],arms=[],mats=[];const mat=c=>{const m=new THREE.MeshBasicMaterial({color:c});mats.push({m,base:new THREE.Color(c)});return m;};
   const add=(w,h,d,px,py,pz,c,parent=g)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c));m.position.set(px,py,pz);parent.add(m);return m;};
   add(.58,.78,.34,0,1.03,0,0x77543b);const head=new THREE.Group();head.position.set(0,1.43,.02);g.add(head);
@@ -3483,7 +3414,7 @@ function spawnVillager(key,x,y,z,job){
   const v={key,x,y,z,g,legs,arms,head,mats,hp:20,maxHp:20,vx:0,vy:0,vz:0,yaw:Math.random()*6.28,phase:Math.random()*6.28,anim:0,ground:false,hw:.3,h:1.95,spd:1.45,goalX:x,goalZ:z,goalT:1+Math.random()*3,homeX:x,homeZ:z,panic:0,flash:0,workT:Math.random()*4,job:job|| (Math.random()<.5?'farmer':'wandering')};
   villagers.push(v);return v;
 }
-function syncVillagers(){
+function syncVillagersImpl(){
   if(dimension!=='overworld'){clearVillagers();return;}
   const rx=Math.floor(P.x/VC),rz=Math.floor(P.z/VC),keep=new Set();
   for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){
@@ -3522,7 +3453,7 @@ function chooseVillagerGoal(v,dayF,flee){
   }
   v.goalX=v.homeX;v.goalZ=v.homeZ;v.goalT=3;
 }
-function updateVillagers(dt,dayF){
+function updateVillagersImpl(dt,dayF){
   if(dimension!=='overworld')return;villageSyncT-=dt;if(villageSyncT<=0){villageSyncT=3;syncVillagers();}
   dayF=dayF==null?.5:dayF;
   for(const v of villagers.slice()){
@@ -3547,14 +3478,18 @@ function updateVillagers(dt,dayF){
     for(const entry of v.mats){entry.m.color.copy(entry.base);if(v.flash>0)entry.m.color.lerp(villagerFlashColor,.65);}
   }
 }
-function canAddItem(id,n){let left=n,mx=stackMax(id);if(mx>1)for(const s of inv)if(s&&s.id===id)left-=Math.max(0,mx-s.n);for(const s of inv)if(!s)left-=mx;return left<=0;}
-function consumeItem(id,n){for(let i=0;i<inv.length&&n>0;i++){const s=inv[i];if(s&&s.id===id){const k=Math.min(n,s.n);s.n-=k;n-=k;if(s.n<=0)inv[i]=null;}}invDirty=true;return n===0;}
+function canAddItem(id,n){
+  return inventorySystem.canAddItem(id,n);
+}
+function consumeItem(id,n){
+  return inventorySystem.consumeItem(id,n);
+}
 function tradeRows(title,rows){tradeTarget=title;state='trade';breaking=false;useEnd();for(const k in keys)keys[k]=false;if(document.pointerLockElement)document.exitPointerLock();show('trade',true);show('inv',false);renderTrade(rows);}
 function renderTrade(rows){
   const list=$('tradeList');list.innerHTML='';
   rows.forEach(r=>{const row=document.createElement('div');row.className='tradeRow';const cost=document.createElement('div');cost.className='cost';cost.textContent=r.label;const btn=document.createElement('button');btn.className='btn sm go';btn.textContent=r.button||'Обменять';btn.disabled=!canAddItem(r.out,r.outN)||inv.reduce((a,s)=>a+(s&&s.id===r.cost?s.n:0),0)<r.costN;btn.addEventListener('click',()=>{if(state!=='trade')return;if(inv.reduce((a,s)=>a+(s&&s.id===r.cost?s.n:0),0)<r.costN||!canAddItem(r.out,r.outN))return;consumeItem(r.cost,r.costN);addItem(r.out,r.outN);renderTrade(rows);showMsg('Обмен выполнен');sfx('pop',.7,1.15);});row.appendChild(cost);row.appendChild(btn);list.appendChild(row);});
 }
-function openVillagerTrade(v){
+function openVillagerTradeImpl(v){
   questProgress('explorer',1);
   const roles={farmer:'Фермер',blacksmith:'Кузнец',alchemist:'Алхимик',librarian:'Картограф-библиотекарь',guard:'Стражник',mayor:'Староста',merchant:'Торговец'};
   $('tradeTitle').textContent=roles[v.job]||'Житель деревни';$('tradeHint').textContent='Профессия влияет на товары. Обменивай ресурсы или сдавай задания.';
@@ -3585,6 +3520,14 @@ function openVillagerTrade(v){
     row.appendChild(cost);row.appendChild(btn);list.appendChild(row);
   }
 }
+const villagerSystem=createVillagerSystem({
+  villagers,
+  spawnVillager:spawnVillagerImpl,removeVillager:removeVillagerImpl,
+  damageVillager:damageVillagerImpl,updateVillagers:updateVillagersImpl,
+  syncVillagers:syncVillagersImpl,openTrade:openVillagerTradeImpl,
+  getDimension:()=>dimension,maxVillagers:12
+});
+
 function openPiglinTrade(m){
   $('tradeTitle').textContent='Пиглин';$('tradeHint').textContent='Пиглин обменивает золотые слитки на случайную добычу';
   const row={label:'1 золотой слиток → случайный бартер',cost:IT.GOLD,costN:1,out:IT.GOLD_NUGGET,outN:1,button:'Предложить золото'};
@@ -3627,7 +3570,7 @@ function endermanSeesPlayer(m,dist){
   const hit=world.raycast(ox,oy,oz,dx/len,dy/len,dz/len,Math.max(.1,len-.35));
   return !hit||hit.t>=len-.6;
 }
-function updateMobs(dt,dayF){
+function updateMobsImpl(dt,dayF){
   mobSpawnT-=dt;if(mobSpawnT<=0){mobSpawnT=1.4;trySpawnMob(dayF);}
   for(let i=mobs.length-1;i>=0;i--){
     const m=mobs[i],d=MOBS[m.type],pdx=P.x-m.x,pdz=P.z-m.z,pdist=Math.hypot(pdx,pdz);
@@ -3790,11 +3733,45 @@ function updateMobs(dt,dayF){
   updateArrows(dt);
 }
 
+const mobSystem=createMobSystem({
+  mobs,definitions:MOBS,spawnMob:spawnMobImpl,removeMob:removeMobImpl,
+  updateMobs:updateMobsImpl,trySpawnMob:trySpawnMobImpl,
+  getPlayer:()=>P,getWorld:()=>world,getDimension:()=>dimension,
+  maxMobs:Infinity
+});
 const tnts=[],tntWhite=new THREE.MeshBasicMaterial({color:0xffffff});
+const projectileSystem=createProjectileSystem({
+  scene,sharedGeometry:[cachedBlockGeo(ID.TNT)],
+  sharedMaterials:[solidMat,waterMat,tntWhite]
+});
+function trackProjectile(projectile){
+  projectileSystem.track(projectile);
+  arrows.push(projectile);
+  return projectile;
+}
+
+function spawnMob(type,x,y,z,options){return mobSystem.spawn(type,x,y,z,options);}
+function removeMob(mob){return mobSystem.remove(mob);}
+function clearMobs(){
+  const removed=mobSystem.clear();
+  projectileSystem.disposeAll(arrows);
+  arrows.length=0;
+  return removed;
+}
+function trySpawnMob(dayFactor){return mobSystem.trySpawn(dayFactor);}
+function updateMobs(dt,dayFactor){return mobSystem.update(dt,dayFactor);}
+function removeVillager(v,dead=false){return villagerSystem.remove(v,dead);}
+function damageVillager(v,dmg,fx,fz){return villagerSystem.damage(v,dmg,fx,fz);}
+function clearVillagers(){return villagerSystem.clear();}
+function spawnVillager(key,x,y,z,job){return villagerSystem.spawn(key,x,y,z,job);}
+function syncVillagers(){return villagerSystem.sync();}
+function updateVillagers(dt,dayFactor){return villagerSystem.update(dt,dayFactor);}
+function openVillagerTrade(v){return villagerSystem.trade(v);}
+
 function primeTnt(x,y,z,fuse){
   world.setBlock(x,y,z,ID.AIR);
   const m=new THREE.Mesh(cachedBlockGeo(ID.TNT),solidMat);m.position.set(x+.5,y+.5,z+.5);scene.add(m);
-  tnts.push({m:m,x:x+.5,y:y+.5,z:z+.5,t:fuse==null?3:fuse,vy:0});sfx('grass',.8,.5);
+  const entity={m:m,x:x+.5,y:y+.5,z:z+.5,t:fuse==null?3:fuse,vy:0};projectileSystem.track(entity);tnts.push(entity);sfx('grass',.8,.5);
 }
 function updateTnt(dt){
   for(let i=tnts.length-1;i>=0;i--){
@@ -3804,7 +3781,7 @@ function updateTnt(dt){
     e.m.position.set(e.x,e.y,e.z);
     e.m.material=Math.floor(e.t*5)%2===0?tntWhite:solidMat;
     e.m.scale.setScalar(e.t<1?1+(1-e.t)*.18:1);
-    if(e.t<=0){scene.remove(e.m);tnts.splice(i,1);explode(e.x,e.y,e.z,4);}
+    if(e.t<=0){projectileSystem.disposeProjectile(e);tnts.splice(i,1);explode(e.x,e.y,e.z,4);}
   }
 }
 function spawnPlayerArrow(power,bowStack,spread){
@@ -3812,7 +3789,7 @@ function spawnPlayerArrow(power,bowStack,spread){
   const v9=window.KubomirV9,damage=v9&&v9.getArrowDamage?v9.getArrowDamage(power,bowStack):Math.round(2+power*6);
   const flame=!!(v9&&v9.isFlamingArrow&&v9.isFlamingArrow(bowStack));
   const me=new THREE.Mesh(new THREE.BoxGeometry(.06,.06,.7),new THREE.MeshBasicMaterial({color:flame?0xff8a35:0xd8d0c0}));scene.add(me);
-  arrows.push({m:me,x:P.x+dx*.6,y:P.y+1.55+dy*.6,z:P.z+dz*.6,vx:dx*sp,vy:dy*sp,vz:dz*sp,age:0,stuck:0,own:true,dmg:damage,flame:flame,pierceRemaining:pierce,hitMobs:new Set()});
+  trackProjectile({m:me,x:P.x+dx*.6,y:P.y+1.55+dy*.6,z:P.z+dz*.6,vx:dx*sp,vy:dy*sp,vz:dz*sp,age:0,stuck:0,own:true,dmg:damage,flame:flame,pierceRemaining:pierce,hitMobs:new Set()});
   sfxTwang();
 }
 
