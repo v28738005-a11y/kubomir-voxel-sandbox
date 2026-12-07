@@ -84,4 +84,4 @@ node tests/run-all.cjs
 - `gameplay/interactions.js` — парные кровати и точка возрождения, операции ведра, размещение блоков и активация порталов через world/fluid/UI callbacks.
 - `gameplay/fishing.js` — заброс и движение поплавка, время ожидания/поклёвки, добыча, прочность удочки и освобождение визуальных ресурсов; камера, мир, инвентарь и эффекты поступают через DI.
 - `entities/mobs.js`, `bosses.js`, `villagers.js` — реестры и lifecycle/update-routing для соответствующих групп существ.
-- `entities/projectiles.js` — владение объектами снарядов и безопасное освобождение их mesh geometry/materials с защитой общих ресурсов.
+- `entities/projectiles.js` — полёт стрел/жемчуга/огненных шаров, проверка попаданий, TNT fuse/gravity и lifecycle, а также безопасное освобождение mesh geometry/materials с защитой общих ресурсов.
