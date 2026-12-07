@@ -129,6 +129,29 @@ for (const markdownFile of markdownFiles) {
   }
 }
 
+
+const coreGameSource = fs.readFileSync(path.join(root, 'src/core/game.js'), 'utf8');
+const uiCompositionValid = [
+  /createHud\s*\(/,
+  /createInventoryScreen\s*\(/,
+  /createRecipeBook\s*\(/,
+  /createInputSystem\s*\(/
+].every((pattern) => pattern.test(coreGameSource));
+const uiScreenImplementationsDelegated =
+  /function renderInv\(\)\s*\{\s*return inventoryScreen\.render\(\);\s*\}/.test(coreGameSource) &&
+  /function openInv\([^)]*\)\s*\{\s*return inventoryScreen\.open\(/.test(coreGameSource) &&
+  /function buildBook\(\)\s*\{\s*return recipeBook\.build\(\);\s*}/.test(coreGameSource) &&
+  /function buildHotbar\(\)\s*\{\s*return hudSystem\.buildHotbar\(\);\s*}/.test(coreGameSource);
+const uiEventListenersDelegated = ![
+  /addEventListener\(['"]keydown['"]/,
+  /addEventListener\(['"]keyup['"]/,
+  /canvas\.addEventListener\(['"]pointerdown['"]/,
+  /canvas\.addEventListener\(['"]pointermove['"]/,
+  /addEventListener\(['"]gamepadconnected['"]/,
+  /addEventListener\(['"]gamepaddisconnected['"]/,
+  /addEventListener\(['"]pointerlockchange['"]/
+].some((pattern) => pattern.test(coreGameSource));
+
 const worldModulePaths = [
   'src/world/index.js',
   'src/world/noise.js',
@@ -166,6 +189,9 @@ const report = {
   legacyFoldersRemoved,
   legacyMonolithsRemoved,
   worldModulesRendererIndependent,
+  uiCompositionValid,
+  uiScreenImplementationsDelegated,
+  uiEventListenersDelegated,
   markdownFilesChecked: markdownFiles.length,
   brokenMarkdownLinks
 };
@@ -179,6 +205,9 @@ assert.equal(versionConsistent, true, 'HTML, content registry and adventure modu
 assert.equal(legacyFoldersRemoved, true, 'Old flat js/ and css/ folders must not remain');
 assert.equal(legacyMonolithsRemoved, true, 'V8 content and V9 Adventure monoliths must be replaced by feature modules');
 assert.equal(worldModulesRendererIndependent, true, 'World modules must not import or reference Three.js');
+assert.equal(uiCompositionValid, true, 'Core must compose all UI feature factories');
+assert.equal(uiScreenImplementationsDelegated, true, 'Core must delegate screen and HUD rendering to UI modules');
+assert.equal(uiEventListenersDelegated, true, 'Keyboard, pointer, touch and gamepad listeners must be owned by the input system');
 assert.deepEqual(brokenMarkdownLinks, [], 'All local Markdown links must resolve');
 
 const reportDir = path.join(root, 'docs/reports');
@@ -194,5 +223,8 @@ console.log('Project structure audit passed:', {
   markdownLinks: brokenMarkdownLinks.length,
   legacyFoldersRemoved,
   legacyMonolithsRemoved,
-  worldModulesRendererIndependent
+  worldModulesRendererIndependent,
+  uiCompositionValid,
+  uiScreenImplementationsDelegated,
+  uiEventListenersDelegated
 });

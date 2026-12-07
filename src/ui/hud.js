@@ -17,7 +17,8 @@ export function createHud(context = {}) {
     getFishingState = () => null,
     getNameTimer = () => 0,
     setNameTimer = () => {},
-    onSelectSlot = () => {}
+    onSelectSlot = () => {},
+    onHotbarBuilt = () => {}
   } = context;
 
   const effectLabels = {
@@ -113,6 +114,7 @@ export function createHud(context = {}) {
         slot.classList.toggle('sel',index===selected);
         updateSlotElement(slot,inventory[index]);
       }
+      onHotbarBuilt();
       return;
     }
     element.innerHTML='';
@@ -131,6 +133,7 @@ export function createHud(context = {}) {
       });
       element.appendChild(slot);
     }
+    onHotbarBuilt();
   }
 
   function updateEffects() {

@@ -32,7 +32,7 @@ test('HUD preserves hotbar slot semantics, selected-item message, stats, effects
       <div id="stats"></div><div id="hearts"></div><div id="food"></div>
       <div id="armorBar"></div><div id="air"></div>
     `);
-    let nameTimer=0;
+    let nameTimer=0,hotbarBuilds=0;
     const player={hp:14,food:8,air:6,level:2,xp:4,effects:{speed:3,poison:1}};
     const inventory=[{id:2,n:3,d:0},null,null,null,null,null,null,null,null];
     const hud=createHud({
@@ -43,7 +43,8 @@ test('HUD preserves hotbar slot semantics, selected-item message, stats, effects
       hudAssets:{h0:'h0',h1:'h1',h2:'h2',f0:'f0',f1:'f1',f2:'f2',a0:'a0',a1:'a1',air:'air'},
       isSurvival:()=>true,getArmorDefense:()=>4,xpToLevel:()=>10,
       getFishingState:()=>({phase:'bite',bite:1,wait:0,age:1}),
-      getNameTimer:()=>nameTimer,setNameTimer:value=>{nameTimer=value;}
+      getNameTimer:()=>nameTimer,setNameTimer:value=>{nameTimer=value;},
+      onHotbarBuilt:()=>{hotbarBuilds++;}
     });
     hud.showMessage('Блок добыт');
     hud.buildHotbar();
@@ -56,6 +57,7 @@ test('HUD preserves hotbar slot semantics, selected-item message, stats, effects
       messageVisible:document.getElementById('blockName').classList.contains('on'),
       selectedName:document.getElementById('blockName').textContent,
       hotbarCount:document.getElementById('hotbar').children.length,
+      hotbarBuilds,
       firstSlotClass:document.getElementById('hotbar').children[0].className,
       hasCount:!!document.getElementById('hotbar').querySelector('.cnt'),
       effectClasses:[...document.getElementById('fxBar').children].map(el=>el.classList[1]),
@@ -72,6 +74,7 @@ test('HUD preserves hotbar slot semantics, selected-item message, stats, effects
   expect(result.message).toBe('Stone 2');
   expect(result.messageVisible).toBe(true);
   expect(result.hotbarCount).toBe(9);
+  expect(result.hotbarBuilds).toBe(1);
   expect(result.firstSlotClass).toContain('sel');
   expect(result.hasCount).toBe(true);
   expect(result.effectClasses).toEqual(['speed','poison']);
@@ -124,6 +127,183 @@ test('recipe-book builds craft and smelting sections and filters recipe rows by 
   expect(result.snapshot.open).toBe(false);
 });
 
+
+test('inventory screen preserves right-click half splits and shift-click stack merging', async ({ page }) => {
+  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  const result=await page.evaluate(async () => {
+    const {createInventoryScreen}=await import(new URL('./src/ui/inventory-screen.js',location.href).href);
+    const slots=new Array(36).fill(null);
+    const armor=[null,null,null,null],offhand=[null],crafting=new Array(9).fill(null);
+    slots[0]={id:7,n:5,d:0};
+    let cursor=null;
+    const screen=createInventoryScreen({
+      document,getElement:id=>document.getElementById(id),
+      getState:()=>'inv',getUiMode:()=>'inv',getInventory:()=>slots,
+      getArmor:()=>armor,getOffhand:()=>offhand,getCraftingGrid:()=>crafting,
+      getCursor:()=>cursor,setCursor:value=>{cursor=value;},
+      getSelectedSlot:()=>0,getHalfMode:()=>false,stackMax:()=>16,
+      isBlockItem:()=>true,isSurvival:()=>true,
+      itemMeta:()=>null,items:{},IDs:{},ITEM_IDS:{},
+      markInventoryDirty(){},markHotbarDirty(){},addItem:()=>0
+    });
+    screen.clickSlot(screen.slotRef(slots,0,{inv:true}),true,false);
+    const split={cursor:{...cursor},source:{...slots[0]}};
+    screen.clickSlot(screen.slotRef(slots,1,{inv:true}),false,false);
+    const placed={cursor,source:slots[0],target:slots[1]};
+    slots[0]={id:8,n:12,d:0};
+    slots[9]={id:8,n:14,d:0};
+    screen.quickMove(screen.slotRef(slots,0,{inv:true}));
+    return {
+      split,placed,
+      quickMove:{
+        source:slots[0],
+        firstTarget:slots[9],
+        secondTarget:slots[10]
+      }
+    };
+  });
+  expect(result.split).toEqual({cursor:{id:7,n:3,d:0},source:{id:7,n:2,d:0}});
+  expect(result.placed).toEqual({
+    cursor:null,source:{id:7,n:2,d:0},target:{id:7,n:3,d:0}
+  });
+  expect(result.quickMove.source).toBe(null);
+  expect(result.quickMove.firstTarget).toEqual({id:8,n:16,d:0});
+  expect(result.quickMove.secondTarget).toEqual({id:8,n:10,d:0});
+});
+
+test('input system maps gamepad axes, jump, attack, use and Start pause transitions', async ({ page }) => {
+  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  const result=await page.evaluate(async () => {
+    const {createInputSystem}=await import(new URL('./src/ui/input.js',location.href).href);
+    const canvas=document.createElement('canvas');
+    document.body.appendChild(canvas);
+    const buttons=Array.from({length:10},()=>({pressed:false,value:0}));
+    const pad={connected:true,axes:[.5,-.4,.25,.5],buttons};
+    Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>[pad]});
+    let state='play',jumps=0,attacks=0,uses=0,ends=0,pauses=0,resumes=0;
+    const player={yaw:0,pitch:0,fly:false};
+    const gamepad={x:0,y:0,jump:false,active:false,prevJump:false,prevAttack:false,prevUse:false,prevPause:false};
+    const input=createInputSystem({
+      window,document,getCanvas:()=>canvas,getState:()=>state,getPlayer:()=>player,
+      gamepadInput:gamepad,keys:{},move:{x:0,y:0},isTouch:()=>false,
+      jumpPress:()=>jumps++,pressAttack:()=>attacks++,
+      useStart:()=>uses++,useEnd:()=>ends++,
+      pauseGame:()=>{pauses++;state='pause';},
+      resumeGame:()=>{resumes++;state='play';}
+    });
+    input.attach();
+    buttons[0].pressed=true;
+    buttons[7].pressed=true;
+    buttons[6].pressed=true;
+    buttons[9].pressed=true;
+    input.update(.1);
+    const first={
+      axes:[gamepad.x,gamepad.y],
+      player:[player.yaw,player.pitch],
+      counts:[jumps,attacks,uses,ends,pauses,resumes],
+      state
+    };
+    buttons[0].pressed=false;
+    buttons[7].pressed=false;
+    buttons[6].pressed=false;
+    buttons[9].pressed=false;
+    input.update(.1);
+    buttons[9].pressed=true;
+    input.update(.1);
+    const second={counts:[jumps,attacks,uses,ends,pauses,resumes],state};
+    input.detach();
+    return {first,second,snapshot:input.snapshot()};
+  });
+  expect(result.first.axes).toEqual([.5,-.4]);
+  expect(result.first.player[0]).toBeLessThan(0);
+  expect(result.first.player[1]).toBeLessThan(0);
+  expect(result.first.counts).toEqual([1,1,1,0,1,0]);
+  expect(result.first.state).toBe('pause');
+  expect(result.second.counts).toEqual([1,1,1,1,1,1]);
+  expect(result.second.state).toBe('play');
+  expect(result.snapshot.attached).toBe(false);
+});
+
+test('input system binds touch buttons, joystick movement and touch-look pointer lifecycle', async ({ page }) => {
+  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  const result=await page.evaluate(async () => {
+    const {createInputSystem}=await import(new URL('./src/ui/input.js',location.href).href);
+    document.body.insertAdjacentHTML('beforeend',`
+      <canvas id="touchCanvas"></canvas>
+      <button id="tJump"></button><button id="tDown"></button>
+      <button id="tBreak"></button><button id="tPlace"></button>
+      <button id="tFly"></button><button id="tInv"></button><button id="tMenu"></button>
+      <div id="joy"><i id="joyK"></i></div>
+    `);
+    const canvas=document.getElementById('touchCanvas');
+    const joystick=document.getElementById('joy');
+    const buttonIds=['tJump','tDown','tBreak','tPlace','tFly','tInv','tMenu'];
+    for(const id of [...buttonIds,'joy','touchCanvas']){
+      const element=document.getElementById(id);
+      if(element)element.setPointerCapture=()=>{};
+    }
+    joystick.getBoundingClientRect=()=>({left:0,top:0,width:100,height:100});
+    let state='play',jumps=0,attacks=0,uses=0,ends=0,opened=0,paused=0,flyToggles=0;
+    const keys={},move={x:0,y:0},player={yaw:0,pitch:0,fly:false};
+    const input=createInputSystem({
+      window,document,getCanvas:()=>canvas,getState:()=>state,getPlayer:()=>player,
+      keys,move,isTouch:()=>true,isSurvival:()=>false,
+      jumpPress:()=>jumps++,pressAttack:()=>attacks++,
+      useStart:()=>uses++,useEnd:()=>ends++,
+      openInventory:()=>opened++,pauseGame:()=>paused++,
+      setFly:value=>{player.fly=value;flyToggles++;}
+    });
+    input.attach();
+    const pointer=(type,id,x,y,target)=>target.dispatchEvent(new PointerEvent(type,{
+      bubbles:true,cancelable:true,pointerId:id,pointerType:'touch',clientX:x,clientY:y,button:0
+    }));
+    const jump=document.getElementById('tJump');
+    pointer('pointerdown',1,20,20,jump);
+    const jumpDown=keys.jump;
+    pointer('pointerup',1,20,20,jump);
+    const jumpUp=keys.jump;
+    const place=document.getElementById('tPlace');
+    pointer('pointerdown',2,20,20,place);
+    pointer('pointerup',2,20,20,place);
+    pointer('pointerdown',3,20,20,document.getElementById('tBreak'));
+    pointer('pointerup',3,20,20,document.getElementById('tBreak'));
+    pointer('pointerdown',4,20,20,document.getElementById('tFly'));
+    pointer('pointerdown',5,20,20,document.getElementById('tInv'));
+    pointer('pointerdown',6,20,20,document.getElementById('tMenu'));
+    const touchCanvas={id:7,start:player.yaw};
+    pointer('pointerdown',touchCanvas.id,30,30,canvas);
+    pointer('pointermove',touchCanvas.id,50,45,canvas);
+    const look=[player.yaw,player.pitch];
+    pointer('pointerup',touchCanvas.id,50,45,canvas);
+    pointer('pointerdown',8,50,50,joystick);
+    pointer('pointermove',8,74,26,joystick);
+    const joystickMove=[move.x,move.y];
+    pointer('pointerup',8,74,26,joystick);
+    const cleared=[move.x,move.y,document.getElementById('joyK').style.transform];
+    input.detach();
+    return {
+      jumpDown,jumpUp,jumps,uses,ends,attacks,opened,paused,flyToggles,
+      look,joystickMove,cleared,snapshot:input.snapshot()
+    };
+  });
+  expect(result.jumpDown).toBe(true);
+  expect(result.jumpUp).toBe(false);
+  expect(result.jumps).toBe(1);
+  expect(result.uses).toBe(1);
+  expect(result.ends).toBe(2);
+  expect(result.attacks).toBe(1);
+  expect(result.opened).toBe(1);
+  expect(result.paused).toBe(1);
+  expect(result.flyToggles).toBe(1);
+  expect(result.look[0]).not.toBe(0);
+  expect(result.look[1]).not.toBe(0);
+  expect(result.joystickMove[0]).toBeGreaterThan(0);
+  expect(result.joystickMove[1]).toBeLessThan(0);
+  expect(result.cleared).toEqual([0,0,'']);
+  expect(result.snapshot.attached).toBe(false);
+});
+
+
 test('inventory screen opens, renders 36 storage cells and returns cursor/craft-grid items on close', async ({ page }) => {
   await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
@@ -138,7 +318,7 @@ test('inventory screen opens, renders 36 storage cells and returns cursor/craft-
     inv[9]={id:2,n:7,d:0};
     const grid=new Array(9).fill(null);grid[0]={id:3,n:1,d:0};
     let cursor={id:4,n:2,d:0},state='play',uiMode='inv',furnKey=null,selected=0,lastPointer={x:0,y:0};
-    let dirty=0,shown=0,hidden=0;
+    let dirty=0,shown=0,hidden=0,opened=0,breaking=true;
     const screen=createInventoryScreen({
       document,getElement:id=>document.getElementById(id),
       getState:()=>state,setState:value=>{state=value;},
@@ -158,7 +338,7 @@ test('inventory screen opens, renders 36 storage cells and returns cursor/craft-
       decorate:(el,stack)=>{if(stack)el.appendChild(document.createElement('i'));},
       updateSlotElement:(el,stack)=>{el.innerHTML='';if(stack)el.appendChild(document.createElement('i'));},
       buildHotbar(){},addItem:(id,n)=>{let slot=inv.findIndex(s=>!s);if(slot>=0){inv[slot]={id,n,d:0};return 0;}return n;},
-      spawnItem(){},showMessage(){},
+      spawnItem(){},showMessage(){},setBreaking:value=>{breaking=value;},onOpen:()=>{opened++;},
       showScreen:(id,on)=>{document.getElementById(id).classList.toggle('hidden',!on);if(id==='inv')on?shown++:hidden++;},
       lockPointer(){},useEnd(){},clearMovement(){},clearKeys(){},
       selectSlot:value=>{selected=value;},markInventoryDirty:()=>dirty++,
@@ -176,7 +356,7 @@ test('inventory screen opens, renders 36 storage cells and returns cursor/craft-
     screen.close();
     return {
       openSnapshot,state,mode:uiMode,cursor,
-      craft:grid.map(stack=>stack&&stack.id),dirty,shown,hidden,
+      craft:grid.map(stack=>stack&&stack.id),dirty,shown,hidden,opened,breaking,
       panelHidden:document.getElementById('inv').classList.contains('hidden')
     };
   });
@@ -187,6 +367,8 @@ test('inventory screen opens, renders 36 storage cells and returns cursor/craft-
   expect(result.dirty).toBeGreaterThan(0);
   expect(result.shown).toBe(1);
   expect(result.hidden).toBe(1);
+  expect(result.opened).toBe(1);
+  expect(result.breaking).toBe(false);
   expect(result.panelHidden).toBe(true);
 });
 

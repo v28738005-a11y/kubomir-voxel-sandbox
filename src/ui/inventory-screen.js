@@ -47,6 +47,8 @@ export function createInventoryScreen(context = {}) {
     useEnd=()=>{},
     clearMovement=()=>{},
     clearKeys=()=>{},
+    setBreaking=()=>{},
+    onOpen=()=>{},
     selectSlot=()=>{},
     markInventoryDirty=()=>{},
     markHotbarDirty=()=>{},
@@ -499,6 +501,8 @@ export function createInventoryScreen(context = {}) {
   function open(modeName,stationKey) {
     if(getState()!=='play')return false;
     setState('inv');
+    setBreaking(false);
+    onOpen();
     const panel=getElement('inv');
     if(panel&&!panel._dropBound){
       panel._dropBound=true;

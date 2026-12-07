@@ -3616,7 +3616,8 @@ const hudSystem=createHud({
   getArmorDefense:()=>armorDef(),xpToLevel,
   getFishingState:()=>fishingState,
   getNameTimer:()=>nameT,setNameTimer:value=>{nameT=value;},
-  onSelectSlot:index=>selectSlot(index)
+  onSelectSlot:index=>selectSlot(index),
+  onHotbarBuilt:()=>{hotbarDirty=false;}
 });
 function showName(){return hudSystem.showSelectedName();}
 const iconURLs={};
@@ -3666,6 +3667,8 @@ const inventoryScreen=createInventoryScreen({
   showMessage:showMsg,showScreen:show,lockPointer:()=>lockPointer(),useEnd,
   clearMovement:()=>{mv.x=mv.y=0;},
   clearKeys:()=>{for(const key in keys)keys[key]=false;},
+  setBreaking:value=>{breaking=value;},
+  onOpen:()=>{eatT=0;bowT=0;},
   selectSlot:index=>selectSlot(index),
   markInventoryDirty:()=>{invDirty=true;},
   markHotbarDirty:()=>{hotbarDirty=true;},
@@ -3712,9 +3715,6 @@ function buildBook(){return recipeBook.build();}
 function openBook(){bookOpen=true;return recipeBook.open();}
 function closeBook(){bookOpen=false;return recipeBook.close();}
 function filterRecipes(query){return recipeBook.filter(query);}
-document.addEventListener('input',e=>{
-  if(e.target&&e.target.id==='creSearch')filterCreative(e.target.value);
-});
 function filterCreative(query){return inventoryScreen.filterCreative(query);}
 
 /* ---------- состояния ---------- */
