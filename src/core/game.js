@@ -554,6 +554,14 @@ if (typeof window !== 'undefined' &&
   window.KubomirTestAPI = {
     generateChunkSnapshot(seed, dimension, cx, cz) {
       return worldRuntime.generateChunkSnapshot(seed, dimension, cx, cz);
+    },
+    worldMethodDescriptors() {
+      if (!worldRuntime) return null;
+      return ['genChunk','get','loaded','mark','setBlock','raycast','villagePlan','minePlan','paintStructures']
+        .map(name => {
+          const descriptor = Object.getOwnPropertyDescriptor(worldRuntime.World.prototype, name);
+          return { name, exists: !!descriptor, enumerable: descriptor ? descriptor.enumerable : null };
+        });
     }
   };
 }

@@ -40,7 +40,6 @@ export function createWorldClass(dependencies) {
       this.seed=seed|0;this.dimension=dimension||'overworld';this.n=makeNoise(this.seed);
       this.chunks=new Map();this.mods=new Map();this.dirty=new Set();this.tiles=new Map();this.crops=new Map();this.flows=new Map();this._streamJobs=new Map();
       this._bossSites=dimension==='end'?[{key:'end:dragon',x:.5,y:65,z:.5}]:dimension==='aether'?[{key:'aether:queen',x:4.5,y:100,z:4.5}]:[];
-      Object.assign(this, createWorldChunkMethods(worldDependencies), createWorldStructureMethods(worldDependencies));
     }
     fbm(x,z,oct){let a=1,f=1,s=0,m=0;for(let i=0;i<oct;i++){s+=a*this.n.n2(x*f,z*f);m+=a;a*=.5;f*=2;}return s/m;}
     column(x,z){
@@ -982,6 +981,22 @@ export function createWorldClass(dependencies) {
   
   }
   
+
+  // Preserve native class-method semantics: extracted methods stay non-enumerable
+  // on the prototype, just as they were before the World class was split.
+  const extractedWorldMethods = Object.assign(
+    {},
+    createWorldChunkMethods(worldDependencies),
+    createWorldStructureMethods(worldDependencies)
+  );
+  for (const [name, method] of Object.entries(extractedWorldMethods)) {
+    Object.defineProperty(World.prototype, name, {
+      configurable: true,
+      enumerable: false,
+      writable: true,
+      value: method
+    });
+  }
 
   function generateChunkSnapshot(seed, dimension, cx, cz) {
     const world = new World(seed, dimension);

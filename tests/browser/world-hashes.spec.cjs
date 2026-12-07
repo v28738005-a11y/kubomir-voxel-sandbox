@@ -117,6 +117,12 @@ test('world feature modules are importable and seeded chunk snapshots are order-
   expect(Number.isFinite(modules.noiseSample)).toBe(true);
   expect(Number.isFinite(modules.hashSample)).toBe(true);
 
+  const descriptors = await page.evaluate(() => window.KubomirTestAPI.worldMethodDescriptors());
+  expect(descriptors).not.toBeNull();
+  expect(descriptors).toHaveLength(9);
+  expect(descriptors.every(method => method.exists && method.enumerable === false)).toBe(true);
+
+
   const inputs = [
     { seed:20261206, dimension:'overworld', cx:0, cz:0 },
     { seed:123456789, dimension:'nether', cx:12, cz:-7 },
