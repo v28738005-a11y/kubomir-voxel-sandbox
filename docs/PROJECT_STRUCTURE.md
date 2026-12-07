@@ -85,3 +85,10 @@ node tests/run-all.cjs
 - `gameplay/fishing.js` — заброс и движение поплавка, время ожидания/поклёвки, добыча, прочность удочки и освобождение визуальных ресурсов; камера, мир, инвентарь и эффекты поступают через DI.
 - `entities/mobs.js`, `bosses.js`, `villagers.js` — реестры и lifecycle/update-routing для соответствующих групп существ.
 - `entities/projectiles.js` — полёт стрел/жемчуга/огненных шаров, проверка попаданий, TNT fuse/gravity и lifecycle, а также безопасное освобождение mesh geometry/materials с защитой общих ресурсов.
+
+## Интерфейс и ввод
+
+- `src/ui/hud.js` — горячая панель, статусные шкалы, эффекты, индикатор рыбалки и сообщения. Состояние игрока и инвентаря поступает через getters, действия выбора слота — callbacks.
+- `src/ui/inventory-screen.js` — рендеринг рюкзака/верстака/печи/сундука/креативного каталога, курсор стека, quick-move и визуальные операции сетки крафта.
+- `src/ui/recipe-book.js` — построение книги рецептов и плавки, поиск и фильтрация строк.
+- `src/ui/input.js` — keyboard, pointer lock/drag, mouse, touch joystick/buttons, wheel и Gamepad API; игровые действия поступают через DI callbacks.

@@ -14,6 +14,7 @@ import {
 import { createAudioSystem } from '../audio/audio.js';
 import { createPlayerSystem, createInventorySystem, createInteractionSystem, createFishingSystem } from '../gameplay/index.js';
 import { createMobSystem, createBossSystem, createVillagerSystem, createProjectileSystem } from '../entities/index.js';
+import { createHud, createInventoryScreen, createRecipeBook, createInputSystem } from '../ui/index.js';
 
 'use strict';
 if(typeof THREE==='undefined'){
@@ -1285,39 +1286,7 @@ function jumpPress(){
 }
 
 /* v7: нативный Gamepad API — левый стик, правый стик, A, LT/RT и Start. */
-function pollGamepad(dt){
-  let pad=null;
-  try{if(navigator.getGamepads){const list=navigator.getGamepads();for(let i=0;i<list.length;i++)if(list[i]&&list[i].connected){pad=list[i];break;}}}catch(e){}
-  if(!pad){
-    if(gamepadInput.prevUse)useEnd();if(gamepadInput.prevAttack)breaking=false;
-    gamepadInput.x=gamepadInput.y=0;gamepadInput.jump=gamepadInput.active=false;
-    gamepadInput.prevJump=gamepadInput.prevAttack=gamepadInput.prevUse=gamepadInput.prevPause=false;return;
-  }
-  const axis=(i)=>{const v=Number.isFinite(pad.axes[i])?pad.axes[i]:0;return Math.abs(v)<.18?0:v;};
-  const btn=(i)=>!!(pad.buttons[i]&&(pad.buttons[i].pressed||pad.buttons[i].value>.35));
-  gamepadInput.x=axis(0);gamepadInput.y=axis(1);gamepadInput.active=true;
-  const active=state==='play'||state==='inv';
-  if(active){
-    P.yaw-=axis(2)*dt*2.6;
-    P.pitch=Math.max(-1.52,Math.min(1.52,P.pitch-axis(3)*dt*2.1));
-    const jump=btn(0),attack=btn(7),use=btn(6);
-    if(jump&&!gamepadInput.prevJump)jumpPress();
-    if(attack&&!gamepadInput.prevAttack)pressAttack();
-    if(!attack&&gamepadInput.prevAttack)breaking=false;
-    if(use&&!gamepadInput.prevUse)useStart();
-    if(!use&&gamepadInput.prevUse)useEnd();
-    gamepadInput.jump=jump;gamepadInput.prevJump=jump;
-    gamepadInput.prevAttack=attack;gamepadInput.prevUse=use;
-  }else{
-    if(gamepadInput.prevUse)useEnd();if(gamepadInput.prevAttack)breaking=false;
-    gamepadInput.jump=false;gamepadInput.prevJump=false;gamepadInput.prevAttack=false;gamepadInput.prevUse=false;
-  }
-  const pause=btn(9);
-  if(pause&&!gamepadInput.prevPause){if(state==='play'||state==='inv')pauseGame();else if(state==='pause')resumeGame();}
-  gamepadInput.prevPause=pause;
-}
-addEventListener('gamepadconnected',()=>showMsg('Геймпад подключён'));
-addEventListener('gamepaddisconnected',()=>showMsg('Геймпад отключён'));
+function pollGamepad(deltaSeconds){return inputSystem.update(deltaSeconds);}
 
 /* ---------- урон и смерть ---------- */
 let deathWhy='';
@@ -3637,481 +3606,116 @@ pMats[-10]=new THREE.MeshBasicMaterial({color:0x4d8a3b});avgCol[-10]=0x4d8a3b;
 pMats[-11]=new THREE.MeshBasicMaterial({color:0x2c2420});avgCol[-11]=0x2c2420;
 pMats[-12]=new THREE.MeshBasicMaterial({color:0xf0f0f0});avgCol[-12]=0xf0f0f0;
 function show(id,on){$(id).classList.toggle('hidden',!on);}
-function lockPointer(){
-  if(IS_TOUCH)return;
-  try{const r=canvas.requestPointerLock();if(r&&r.catch)r.catch(()=>{dragMode=true;});}catch(e){dragMode=true;}
-  setTimeout(()=>{if(state==='play'&&document.pointerLockElement!==canvas){dragMode=true;}},500);
-}
+function lockPointer(){return inputSystem.lockPointer();}
 const infoName=id=>{const x=info(id);return x?x.name:("item"+id);};
-function showName(){
-  const e=$('blockName'),s=held();
-  e.textContent=s?infoName(s.id):'';e.style.opacity=s?1:0;nameT=1.8;
-}
+const hudSystem=createHud({
+  document,getElement:$,
+  getPlayer:()=>P,getInventory:()=>inv,getSelectedSlot:()=>sel,
+  getInfoName:infoName,getItemMeta:itemMetaSafe,isBlockItem,
+  iconFor,hudAssets:HUD,isSurvival:()=>survival(),
+  getArmorDefense:()=>armorDef(),xpToLevel,
+  getFishingState:()=>fishingState,
+  getNameTimer:()=>nameT,setNameTimer:value=>{nameT=value;},
+  onSelectSlot:index=>selectSlot(index)
+});
+function showName(){return hudSystem.showSelectedName();}
 const iconURLs={};
-function iconURL(id){
-  if(iconURLs[id])return iconURLs[id];
-  try{iconURLs[id]=iconFor(id).toDataURL();}catch(e){iconURLs[id]='';}
-  return iconURLs[id];
-}
-function mkIcon(id){const d=document.createElement('div');d.className='ico';d.style.backgroundImage='url('+iconURL(id)+')';return d;}
+function iconURL(id){return hudSystem.makeIcon(id).style.backgroundImage;}
+function mkIcon(id){return hudSystem.makeIcon(id);}
 function vib(ms){try{if(navigator.vibrate)navigator.vibrate(ms);}catch(e){}}
 document.addEventListener('pointerdown',e=>{
   audioInit();audioSystem.resume();
   const t=e.target.closest?e.target.closest('.btn,.s,.slot,.tb'):null;
   if(t){noiseBurst('bandpass',2400,.03,.1);if(t.classList.contains('tb'))vib(10);}
 },true);
-function decorate(el,s){
-  if(!s)return;
-  el.title=infoName(s.id)+(!isBlockItem(s.id)&&items[s.id].dur?' · прочность '+Math.max(0,items[s.id].dur-(s.d||0))+'/'+items[s.id].dur:'');
-  el.appendChild(mkIcon(s.id));
-  if(s.n>1){const n=document.createElement('span');n.className='cnt';n.textContent=s.n;el.appendChild(n);}
-  if(!isBlockItem(s.id)&&items[s.id].dur&&s.d>0){
-    const r=1-s.d/items[s.id].dur,b=document.createElement('div');b.className='dur';
-    const i=document.createElement('i');i.style.width=Math.max(4,r*100)+'%';i.style.background=r>.5?'#5ccf3a':r>.2?'#e8c030':'#e04030';b.appendChild(i);el.appendChild(b);
-  }
-}
+function decorate(element,stack){return hudSystem.decorate(element,stack);}
 // v5: updateSlotEl — обновляет только иконку/.cnt/.dur, DOM-слот не пересоздаёт
-function updateSlotEl(el,stack){
-  if(!el)return;
-  // Сохраняем номер ячейки хотбара (<b>), остальное сбрасываем
-  const keep=[];
-  for(let i=el.childNodes.length-1;i>=0;i--){
-    const c=el.childNodes[i];
-    if(c.nodeName==='B')keep.push(c);else el.removeChild(c);
-  }
-  el.title='';
-  if(stack)decorate(el,stack);
-  // <b> уже на месте; для слотов инвентаря его нет
-}
+function updateSlotEl(element,stack){return hudSystem.updateSlotElement(element,stack);}
 /* ---------- HUD ---------- */
-function buildHotbar(){
-  const hb=$('hotbar');
-  // v5: если слоты уже есть — только обновляем содержимое и выделение
-  if(hb.children.length===9){
-    for(let i=0;i<9;i++){
-      const el=hb.children[i];
-      el.classList.toggle('sel',i===sel);
-      updateSlotEl(el,inv[i]);
-    }
-    hotbarDirty=false;return;
-  }
-  hb.innerHTML='';
-  for(let i=0;i<9;i++){
-    const el=document.createElement('div');el.className='slot'+(i===sel?' sel':'');el.setAttribute('role','button');
-    const n=document.createElement('b');n.textContent=i+1;el.appendChild(n);
-    decorate(el,inv[i]);
-    el.addEventListener('pointerdown',e=>{e.stopPropagation();selectSlot(i);});
-    hb.appendChild(el);
-  }
-  hotbarDirty=false;
-}
+function buildHotbar(){return hudSystem.buildHotbar();}
 function selectSlot(i){sel=((i%9)+9)%9;hotbarDirty=true;showName();useHeld=false;eatT=0;bowT=0;}
-function showMsg(t){
-  const e=$('blockName');if(!e)return;
-  e.textContent=t;e.classList.add('on');e.style.opacity='';nameT=2.8;
-}
-function hideMsg(){const e=$('blockName');if(e){e.classList.remove('on');}}
-function updateFxUI(){
-  const bar=$('fxBar');if(!bar||!P.effects)return;
-  const labels={speed:['⚡','Скорость','speed'],str:['⚔','Сила','str'],night:['☽','Ночное зрение','night'],regen:['✚','Регенерация','regen'],fire:['♨','Огнестойкость','fire'],water:['≈','Подводное дыхание','water'],jump:['↟','Прыгучесть','jump'],slow:['⌛','Замедление','slow'],weakness:['↓','Слабость','weakness'],poison:['☠','Отравление','poison'],invis:['◌','Невидимость','invis'],turtle:['◈','Черепашья мощь','turtle'],slowfall:['↓','Медленное падение','slowfall'],haste:['⛏','Спешка','haste'],resistance:['◆','Сопротивление','resistance'],burning:['♨','Горение','burning'],clarity:['✧','Ясность','clarity'],ethereal:['◇','Эфирное зрение','ethereal'],crystal:['⬡','Кристальная защита','crystal'],portal:['⌁','Сила портала','portal'],ash:['♨','Пепельный шаг','ash']};
-  const bits=[];
-  Object.keys(labels).forEach(k=>{const v=Number(P.effects[k])||0;if(v>0){const q=labels[k];bits.push('<div class="fxPill '+q[2]+'">'+q[0]+' '+q[1]+' '+Math.ceil(v)+'с</div>');}});
-  const key=bits.join('|');
-  if(key!==bar._k){bar._k=key;bar.innerHTML=bits.join('');}
-}
-function updateFishUI(){
-  const bar=$('fishBar');if(!bar)return;
-  if(fishingState){
-    bar.classList.add('on');
-    const hint=$('fishHint'),fill=bar.querySelector('i');
-    if(hint)hint.textContent=fishingState.phase==='flying'?'Заброс…':fishingState.phase==='bite'?'КЛЮЁТ! ПКМ — ПОДСЕЧЬ':'Ожидание поклёвки…';
-    if(fill){const pct=fishingState.phase==='bite'?100:fishingState.phase==='waiting'?Math.max(4,100*(1-fishingState.wait/10)):Math.min(100,fishingState.age/2*100);fill.style.width=pct+'%';fill.style.background=fishingState.phase==='bite'?'#68e08a':'';}
-  }else bar.classList.remove('on');
-}
+function showMsg(message){return hudSystem.showMessage(message);}
+function hideMsg(){return hudSystem.hideMessage();}
+function updateFxUI(){return hudSystem.updateEffects();}
+function updateFishUI(){return hudSystem.updateFishing();}
 
 let statCache='';
-function buildStats(){
-  const sv=survival();$('stats').classList.toggle('hidden',!sv);if(!sv)return;
-  const hp=Math.ceil(P.hp),fd=Math.ceil(P.food),ak=Math.ceil(P.air),ad=armorDef(),lv=P.level|0,key=hp+','+fd+','+ak+','+ad+','+lv+','+(P.xp|0);
-  if(key===statCache)return;statCache=key;
-  let h='',f='';
-  for(let i=0;i<10;i++){
-    const v=hp-i*2,w=fd-i*2;
-    h+='<div class="ic" style="background-image:url('+(v>=2?HUD.h0:v===1?HUD.h1:HUD.h2)+')"></div>';
-    f+='<div class="ic" style="background-image:url('+(w>=2?HUD.f0:w===1?HUD.f1:HUD.f2)+')"></div>';
-  }
-  $('hearts').innerHTML=h;$('food').innerHTML=f;$('hearts').classList.toggle('low',hp<6);$('food').classList.toggle('low',fd<4);
-  let ar='';for(let i=0;i<Math.ceil(ad/2);i++){const v=ad-i*2;ar+='<div class="ic" style="background-image:url('+(v>=2?HUD.a0:HUD.a1)+')"></div>';}
-  $('armorBar').innerHTML=ar;
-  // v5 D: уровень и опыт
-  let xpEl=$('xpBar');
-  if(!xpEl){xpEl=document.createElement('div');xpEl.id='xpBar';xpEl.style.cssText='position:absolute;bottom:52px;left:50%;transform:translateX(-50%);font:12px Pixelify Sans,monospace;color:#aef;text-shadow:0 1px 2px #000;pointer-events:none;z-index:5';$('hud').appendChild(xpEl);}
-  const need=xpToLevel(P.level);
-  const pct=Math.min(100,need?((P.xp|0)/need*100):0);
-  xpEl.innerHTML='Ур. '+P.level+' · XP '+(P.xp|0)+'/'+need+'<span class="xpFill"><i style="width:'+pct+'%"></i></span>';
-
-
-  const a=$('air');a.classList.toggle('hidden',P.air>=10);
-  let b='';for(let i=0;i<Math.max(0,ak);i++)b+='<div class="ic" style="background-image:url('+HUD.air+')"></div>';a.innerHTML=b;
-}
+function buildStats(){return hudSystem.buildStats();}
 /* ---------- инвентарь ---------- */
 let uiMode='inv',cg=new Array(9).fill(null),halfMode=false,lastPtr={x:0,y:0},cursorPos={x:0,y:0},bookOpen=false,creativeTab='all';
 const cgSize=()=>uiMode==='table'?3:2;
-function openInv(mode,fk){
-  if(state!=='play')return;
-  state='inv';breaking=false;useEnd();eatT=0;bowT=0;for(const k in keys)keys[k]=false;mv.x=mv.y=0;
-  // v6.1: ПКМ по пустой области панели — выбросить предмет с курсора
-  const invPanel=$('inv');
-  if(invPanel&&!invPanel._dropBound){
-    invPanel._dropBound=true;
-    invPanel.addEventListener('pointerdown',e=>{
-      if(state!=='inv'||!cursor)return;
-      if(e.target.closest&&(e.target.closest('.s')||e.target.closest('.btn')||e.target.closest('input')))return;
-      if(e.button===2||e.altKey){
-        e.preventDefault();
-        const c=cursor;cursor=null;
-        spawnItem(P.x,P.y+1.2,P.z,c.id,c.n,(Math.random()-.5)*3,(Math.random()-.5)*3,1.2,c.d);
-        showMsg('Выброшено: '+infoName(c.id));
-        renderInv();
-      }
-    });
-  }
-  // creative: E / рюкзак → палитра ресурсов; survival → обычный inv
-  if(!survival()&&(mode==='inv'||mode==='creative'))uiMode='creative';
-  else uiMode=mode||'inv';
-  if(uiMode==='creative')creativeTab=creativeTab||'all';
-  furnKey=fk||null;
-  $('inv').classList.toggle('creativeMode',uiMode==='creative');
-  if(document.pointerLockElement)document.exitPointerLock();
-  show('inv',true);renderInv();
-}
-function closeInv(){
-  if(state!=='inv')return;
-  if(bookOpen){closeBook();return;}
-  for(let i=0;i<9;i++){const s=cg[i];if(s){const l=addItem(s.id,s.n,s.d);if(l>0)spawnItem(P.x,P.y+1.2,P.z,s.id,l,0,0,1,s.d);cg[i]=null;}}
-  if(cursor){if(survival()){const l=addItem(cursor.id,cursor.n,cursor.d);if(l>0)spawnItem(P.x,P.y+1.2,P.z,cursor.id,l,0,0,1,cursor.d);}cursor=null;}
-  furnKey=null;useEnd();state='play';show('inv',false);show('cursor',false);$('inv').classList.remove('creativeMode');lockPointer();
-}
-function slotRef(arr,idx,o){return Object.assign({arr:arr,idx:idx,get:()=>arr[idx],set:v=>{arr[idx]=v;}},o||{});}
-function mergeInto(s,lo,hi){
-  const mx=stackMax(s.id);
-  if(mx>1)for(let i=lo;i<hi&&s.n>0;i++){const t=inv[i];if(t&&t.id===s.id&&t.n<mx){const m=Math.min(mx-t.n,s.n);t.n+=m;s.n-=m;}}
-  for(let i=lo;i<hi&&s.n>0;i++)if(!inv[i]){inv[i]={id:s.id,n:Math.min(mx,s.n),d:s.d};s.n-=inv[i].n;}
-}
-function mergeArr(arr,s){
-  const mx=stackMax(s.id);
-  if(mx>1)for(let i=0;i<arr.length&&s.n>0;i++){const t=arr[i];if(t&&t.id===s.id&&t.n<mx){const m=Math.min(mx-t.n,s.n);t.n+=m;s.n-=m;}}
-  for(let i=0;i<arr.length&&s.n>0;i++)if(!arr[i]){arr[i]={id:s.id,n:Math.min(mx,s.n),d:s.d};s.n-=arr[i].n;}
-}
-function quickMove(ref){
-  const s=ref.get();if(!s)return;if(ref.canTake&&!ref.canTake(s))return;
-  if(ref.inv&&uiMode==='chest'&&furnKey){const c={id:s.id,n:s.n,d:s.d};mergeArr(getChest(furnKey).slots,c);if(c.n<=0)ref.set(null);else s.n=c.n;return;}
-  if(ref.inv){const c={id:s.id,n:s.n,d:s.d};if(ref.idx<9)mergeInto(c,9,36);else mergeInto(c,0,9);if(c.n<=0)ref.set(null);else s.n=c.n;}
-  else{const left=addItem(s.id,s.n,s.d);if(left>0)s.n=left;else ref.set(null);}
-}
-function clickSlot(ref,right,shift){
-  const s=ref.get();
-  if(s&&ref.canTake&&!ref.canTake(s))return;
-  if(shift&&s&&!ref.noShift){quickMove(ref);return;}
-  if(ref.takeOnly){
-    if(!s)return;
-    if(!cursor){cursor=s;ref.set(null);}
-    else if(cursor.id===s.id&&cursor.n+s.n<=stackMax(s.id)){cursor.n+=s.n;ref.set(null);}
-    return;
-  }
-  if(!cursor){
-    if(!s)return;
-    if(right){const half=Math.ceil(s.n/2);cursor={id:s.id,n:half,d:s.d};s.n-=half;if(s.n<=0)ref.set(null);}
-    else{cursor=s;ref.set(null);}
-  }else{
-    if(ref.accept&&!ref.accept(cursor))return;
-    if(!s){
-      if(right&&cursor.n>1){ref.set({id:cursor.id,n:1,d:cursor.d});cursor.n--;}
-      else{ref.set(cursor);cursor=null;}
-    }else if(s.id===cursor.id&&stackMax(s.id)>1){
-      const room=stackMax(s.id)-s.n,t=right?Math.min(1,room):Math.min(room,cursor.n);
-      s.n+=t;cursor.n-=t;if(cursor.n<=0)cursor=null;
-    }else if(!right){ref.set(cursor);cursor=s;}
-  }
-}
-function currentRecipe(){
-  const sz=cgSize(),g=[];
-  for(let i=0;i<sz*sz;i++)g.push(cg[i]?cg[i].id:0);
-  return matchRecipe(g,sz);
-}
+const inventoryScreen=createInventoryScreen({
+  document,getElement:$,
+  getState:()=>state,setState:value=>{state=value;},
+  getUiMode:()=>uiMode,setUiMode:value=>{uiMode=value;},
+  getFurnKey:()=>furnKey,setFurnKey:value=>{furnKey=value;},
+  getInventory:()=>inv,getArmor:()=>armor,getOffhand:()=>offArr,
+  getCraftingGrid:()=>cg,getCursor:()=>cursor,setCursor:value=>{cursor=value;},
+  getSelectedSlot:()=>sel,getHalfMode:()=>halfMode,
+  getLastPointer:()=>lastPtr,setLastPointer:value=>{lastPtr=value;},
+  getCreativeTab:()=>creativeTab,setCreativeTab:value=>{creativeTab=value;},
+  getPlayer:()=>P,getSkin:()=>P.skin,
+  IDs:ID,ITEM_IDS:IT,items,definitions:defs,itemCount:NB,
+  isTouch:()=>IS_TOUCH,isSurvival:()=>survival(),isBlockItem,
+  stackMax,itemMeta:itemMetaSafe,armorDefense:armorDef,itemName:infoName,
+  makeIcon:mkIcon,decorate:hudSystem.decorate,
+  updateSlotElement:hudSystem.updateSlotElement,
+  buildHotbar:hudSystem.buildHotbar,
+  addItem:(id,n,d)=>addItem(id,n,d),
+  spawnItem:(x,y,z,id,n,vx,vz,vy,d)=>spawnItem(x,y,z,id,n,vx,vz,vy,d),
+  showMessage:showMsg,showScreen:show,lockPointer:()=>lockPointer(),useEnd,
+  clearMovement:()=>{mv.x=mv.y=0;},
+  clearKeys:()=>{for(const key in keys)keys[key]=false;},
+  selectSlot:index=>selectSlot(index),
+  markInventoryDirty:()=>{invDirty=true;},
+  markHotbarDirty:()=>{hotbarDirty=true;},
+  getChest,getTile,fuelValue,creativeCategoryMatches,matchRecipe,
+  hasItemRoom:hasRoom,unlockAchievement:unlockAch,
+  onQuestProgress:(key,value)=>questProgress(key,value),
+  closeBook:()=>closeBook(),isBookOpen:()=>bookOpen,
+  onRender:()=>{statDirty=true;}
+});
+function openInv(mode,key){return inventoryScreen.open(mode,key);}
+function closeInv(){return inventoryScreen.close();}
+function slotRef(array,index,options){return inventoryScreen.slotRef(array,index,options);}
+function mergeInto(stack,lo,hi){return inventoryScreen.mergeInto(stack,lo,hi);}
+function mergeArr(array,stack){return inventoryScreen.mergeArray(array,stack);}
+function quickMove(reference){return inventoryScreen.quickMove(reference);}
+function clickSlot(reference,right,shift){return inventoryScreen.clickSlot(reference,right,shift);}
+function currentRecipe(){return inventoryScreen.currentRecipe();}
 function hasRoom(id,n){
   const mx=stackMax(id);let room=0;
   for(let i=0;i<36;i++){const s=inv[i];if(!s)room+=mx;else if(s.id===id)room+=mx-s.n;}
   return room>=n;
 }
-function takeCraft(shift){
-  let guard=0;
-  do{
-    const r=currentRecipe();if(!r)return;
-    unlockAch('first_craft');
-    if(shift){if(!hasRoom(r.out,r.n))return;}
-    else if(cursor&&(cursor.id!==r.out||cursor.n+r.n>stackMax(r.out)))return;
-    const sz=cgSize();
-    for(let i=0;i<sz*sz;i++){const s=cg[i];if(s){s.n--;if(s.n<=0)cg[i]=null;}}
-    if(shift)addItem(r.out,r.n);
-    else{
-      if(cursor)cursor.n+=r.n;else cursor={id:r.out,n:r.n,d:0};
-      if(r.out===IT.NETHERITE_INGOT||r.out===IT.DIAMOND){if(r.out===IT.NETHERITE_INGOT)questProgress('legend',1);if(r.out===IT.DIAMOND)questProgress('miner',1);}
-      return;
-    }
-  }while(shift&&++guard<64);
-}
+function takeCraft(shift){return inventoryScreen.takeCraft(shift);}
 // v5: patchInventoryUI — обновляет существующие слоты без полного DOM-rebuild
-function updateCursorUI(){
-  const cEl=$('cursor');
-  if(cursor){cEl.innerHTML='';decorate(cEl,cursor);cEl.style.left=lastPtr.x+'px';cEl.style.top=lastPtr.y+'px';cEl.classList.remove('hidden');}
-  else cEl.classList.add('hidden');
-}
-function patchInventoryUI(forceFull){
-  // bugfix: forceFull всегда полный рендер; table/furnace/creative — тоже
-  if(forceFull||uiMode==='table'||uiMode==='furnace'||uiMode==='creative'){
-    renderInv();return;
-  }
-  const panel=$('inv');
-  if(!panel||panel.classList.contains('hidden')){renderInv();return;}
-  let patched=0;
-  panel.querySelectorAll('.s').forEach(el=>{
-    if(!el._slotRef)return;
-    // out-слот крафта хранит snapshot — пропускаем (обрабатываем отдельно)
-    if(el._slotOut)return;
-    updateSlotEl(el,el._slotRef.get());
-    if(el._slotSel!==undefined)el.style.borderColor=el._slotSel===sel?'var(--amber)':'';
-    patched++;
-  });
-  // Обновить output крафта если есть
-  const outEl=panel.querySelector('.s.out');
-  if(outEl&&(uiMode==='inv'||uiMode==='table')){
-    const r=currentRecipe();
-    updateSlotEl(outEl,r?{id:r.out,n:r.n,d:0}:null);
-  }
-  updateCursorUI();
-  hotbarDirty=true;buildHotbar();
-  // Если слотов почти не нашли — fallback
-  if(patched<5)renderInv();
-}
-function mkSlotEl(ref,o){
-  o=o||{};
-  const el=document.createElement('button');el.className='s'+(o.out?' out':'');
-  // v5: _slotRef для точечного обновления (без мёртвого _slotKey)
-  el._slotRef=ref;
-  if(o.out)el._slotOut=true;
-  if(o.sel){el._slotSel=ref.idx;el.style.borderColor='var(--amber)';}
-  const s=ref.get();decorate(el,s);
-  el.addEventListener('mouseenter',()=>{const t=ref.get();$('invName').innerHTML=t?infoName(t.id):'&nbsp;';});
-  el.addEventListener('pointerdown',e=>{
-    e.preventDefault();lastPtr={x:e.clientX,y:e.clientY};
-    const right=e.button===2||halfMode;
-    const shift=e.shiftKey;
-    if(o.onClick)o.onClick(right,shift);else clickSlot(ref,right,shift);
-    const t=ref.get()||cursor;$('invName').innerHTML=t?infoName(t.id):'&nbsp;';
-    // v5: точечный апдейт вместо полного renderInv (shift/quickMove → full)
-    if(shift||o.onClick)renderInv();
-    else patchInventoryUI(false);
-  });
-  return el;
-}
-function drawChar(cv){
-  const u=5,g=cv.getContext('2d');g.imageSmoothingEnabled=false;g.clearRect(0,0,cv.width,cv.height);
-  const R=function(x,y,w,h,c){g.fillStyle=c;g.fillRect(x*u,y*u,w*u,h*u);};
-  const skin=P.skin||{shirt:'#2aa7a7',pants:'#3b3f96'};
-  const shirt=skin.shirt||'#2aa7a7',pants=skin.pants||'#3b3f96';
-  R(4,8,4,12,'#e2b48a');R(16,8,4,12,'#e2b48a');R(4,8,4,4,shirt);R(16,8,4,4,shirt);
-  R(8,20,4,12,pants);R(12,20,4,12,pants);R(8,28,4,4,'#4a4a52');R(12,28,4,4,'#4a4a52');
-  R(8,8,8,12,'#2aa7a7');R(8,0,8,8,'#e2b48a');R(8,0,8,2,'#4a3320');R(8,2,1,2,'#4a3320');R(15,2,1,2,'#4a3320');
-  R(9,4,2,1,'#fff');R(13,4,2,1,'#fff');R(10,4,1,1,'#3a4fbf');R(13,4,1,1,'#3a4fbf');R(11,6,2,1,'#a8664a');
-  const COL=[['#9a6a3a','#6b4524'],['#e4e4ea','#9a9aa6'],['#fadb52','#c49a1e'],['#5eeee6','#25a8a2'],['#4c4e58','#292b34']];
-  const A=function(i,fn){const a=armor[i];if(!a)return;const c=COL[items[a.id].amat||0];fn(c[0],c[1]);};
-  A(2,function(l,d){R(8,20,8,8,l);R(11,20,2,8,d);R(8,20,8,1,d);});
-  A(3,function(l,d){R(8,28,4,4,l);R(12,28,4,4,l);R(8,31,8,1,d);});
-  A(1,function(l,d){R(8,8,8,12,l);R(4,8,4,5,l);R(16,8,4,5,l);R(8,8,8,1,d);R(11,9,2,11,d);R(8,19,8,1,d);});
-  A(0,function(l,d){R(8,0,8,3,l);R(8,3,2,4,l);R(14,3,2,4,l);R(8,2,8,1,d);});
-}
-function renderInv(){
-  const T={inv:'Рюкзак',table:'Верстак',furnace:'Печь',chest:'Сундук',creative:'Творчество'};
-  const adf=armorDef();
-  $('invTitle').textContent=T[uiMode]+(uiMode==='inv'&&adf>0?' · защита '+adf:'');
-  const psc=$('palette')?$('palette').scrollTop:0;
-  const top=$('invTop');top.innerHTML='';
-  const cre=uiMode==='creative';
-  $('inv').classList.toggle('creativeMode',cre);
-  $('invMain').classList.remove('hidden');$('secMain').classList.remove('hidden');
-  $('secMain').textContent=cre?'ИНВЕНТАРЬ':'РЮКЗАК';
-  if(uiMode==='inv'||uiMode==='table'){
-    const sz=cgSize(),wrap=document.createElement('div');wrap.className='craft';
-    const g=document.createElement('div');g.className='grid '+(sz===3?'g3':'g2');
-    for(let i=0;i<sz*sz;i++)g.appendChild(mkSlotEl(slotRef(cg,i,{noShift:false})));
-    const ar=document.createElement('div');ar.className='arrow';ar.textContent='➜';
-    const r=currentRecipe(),outArr=[r?{id:r.out,n:r.n,d:0}:null];
-    const out=mkSlotEl(slotRef(outArr,0),{out:true,onClick:(right,shift)=>takeCraft(shift)});
-    if(uiMode==='inv'){
-      const ac=document.createElement('div');ac.className='grid g1';
-      for(let i=0;i<4;i++)ac.appendChild(mkSlotEl(slotRef(armor,i,{accept:s=>!isBlockItem(s.id)&&items[s.id]&&items[s.id].armor===i,canTake:s=>!survival()||!(s.ench&&s.ench.curse_binding)})));
-      wrap.style.flexWrap='wrap';wrap.style.justifyContent='center';
-      const mid=document.createElement('div');mid.style.cssText='display:flex;flex-direction:column;align-items:center;gap:4px';
-      const cv=document.createElement('canvas');cv.width=120;cv.height=160;cv.style.cssText='width:84px;height:112px;image-rendering:pixelated;background:rgba(0,0,0,.25);border:2px solid var(--edge)';drawChar(cv);
-      const lb=document.createElement('div');lb.textContent='левая рука';lb.style.cssText='font-size:11px;color:var(--muted)';
-      mid.appendChild(cv);mid.appendChild(mkSlotEl(slotRef(offArr,0,{accept:s=>s&&(s.id===ID.TORCH||(items[s.id]&&items[s.id].shield)),canTake:s=>!survival()||!(s.ench&&s.ench.curse_binding)})));mid.appendChild(lb);
-      wrap.appendChild(ac);wrap.appendChild(mid);
-    }
-    wrap.appendChild(g);wrap.appendChild(ar);wrap.appendChild(out);top.appendChild(wrap);
-  }else if(uiMode==='creative'){
-    $('inv').classList.add('creativeMode');
-    const tabs=document.createElement('div');tabs.className='creativeTabs';
-    const tabDefs=[
-      ['all','Все'],['blocks','Блоки'],['items','Предметы'],['materials','Ресурсы'],
-      ['stations','Станции'],['potions','Зелья'],['enchantments','Книги'],
-      ['decor','Декор'],['food','Еда'],['nature','Природа'],['nether','Незер'],
-      ['dimensions','Измерения'],['equipment','Снаряжение']
-    ];
-    tabDefs.forEach(([key,label])=>{const btn=document.createElement('button');btn.className='btn sm'+(creativeTab===key?' on':'');btn.textContent=label;btn.addEventListener('click',()=>{creativeTab=key;renderInv();});tabs.appendChild(btn);});
-    top.appendChild(tabs);
-    if(creativeTab==='equipment'){
-      const wrap=document.createElement('div');wrap.className='creativeEquip';
-      const ac=document.createElement('div');ac.className='grid g1';
-      for(let i=0;i<4;i++)ac.appendChild(mkSlotEl(slotRef(armor,i,{accept:s=>!isBlockItem(s.id)&&items[s.id]&&items[s.id].armor===i,canTake:s=>!survival()||!(s.ench&&s.ench.curse_binding)})));
-      const mid=document.createElement('div');mid.style.cssText='display:flex;flex-direction:column;align-items:center;gap:5px';
-      const cv=document.createElement('canvas');cv.width=120;cv.height=160;cv.style.cssText='width:84px;height:112px;image-rendering:pixelated;background:rgba(0,0,0,.25);border:2px solid var(--edge)';drawChar(cv);
-      const label=document.createElement('small');label.textContent='Модель игрока';label.style.color='var(--muted)';
-      mid.append(cv,label,mkSlotEl(slotRef(offArr,0,{accept:s=>s&&(s.id===ID.TORCH||(items[s.id]&&items[s.id].shield)),canTake:s=>!survival()||!(s.ench&&s.ench.curse_binding)})));
-      const stats=document.createElement('small');stats.textContent='Броня: '+armorDef();stats.style.cssText='color:var(--amber);font-size:12px';
-      wrap.append(ac,mid,stats);top.appendChild(wrap);
-    }
-    {
-      const captions={
-        all:'ВСЕ ПРЕДМЕТЫ И БЛОКИ',blocks:'СТРОИТЕЛЬНЫЕ БЛОКИ',items:'ПРЕДМЕТЫ И МАТЕРИАЛЫ',
-        materials:'МАТЕРИАЛЫ И ИНГРЕДИЕНТЫ',stations:'РАБОЧИЕ СТАНЦИИ',potions:'ЗЕЛЬЯ И ЭЛИКСИРЫ',
-        enchantments:'КНИГИ ЗАЧАРОВАНИЙ',decor:'ДЕКОР И СТРОИТЕЛЬНЫЕ СЕМЕЙСТВА',food:'ЕДА И НАПИТКИ',
-        nature:'РАСТЕНИЯ И ПРИРОДНЫЕ БЛОКИ',nether:'БЛОКИ И ПРЕДМЕТЫ НИЖНЕГО МИРА',dimensions:'КРАЙ И ЭФИР',
-        equipment:'ОРУЖИЕ, ИНСТРУМЕНТЫ И БРОНЯ'
-      };
-      const sec=document.createElement('div');sec.className='creativeSec';sec.textContent=(captions[creativeTab]||'КАТАЛОГ')+' · нажмите, чтобы взять';top.appendChild(sec);
-      const search=document.createElement('input');search.type='text';search.id='creSearch';search.placeholder='Поиск по названию…';search.maxLength=32;search.autocomplete='off';
-      search.style.cssText='width:100%;margin:0 0 8px;font-family:var(--font);font-size:15px;color:var(--text);background:var(--ink);border:3px solid var(--edge);padding:8px 10px';
-      search.addEventListener('input',()=>filterCreative(search.value));top.appendChild(search);
-      const pal=document.createElement('div');pal.id='palette';
-      const g=document.createElement('div');g.className='grid g9';
-      const matches=(id,isBlock)=>creativeCategoryMatches(id,isBlock,creativeTab);
-      const ids=[],seen=new Set();
-      for(let id=1;id<NB;id++)if(defs[id]&&id!==ID.WATER&&id!==ID.LAVA&&id!==ID.BEDROCK&&id!==ID.FURNACE_ON&&!defs[id].hid&&matches(id,true)){ids.push(id);seen.add(id);}
-      for(const k in items){const n=+k;if(Number.isFinite(n)&&n>0&&!seen.has(n)&&matches(n,false)){ids.push(n);seen.add(n);}}
-      ids.forEach(id=>{
-        try{
-          const el=document.createElement('button');el.className='s';el.appendChild(mkIcon(id));el.title=infoName(id);
-          el.addEventListener('pointerdown',e=>{
-            e.preventDefault();e.stopPropagation();lastPtr={x:e.clientX,y:e.clientY};
-            const n=(e.button===2||halfMode)?1:(stackMax(id)>1?64:1);
-            if(IS_TOUCH){const left=addItem(id,n,0);if(left>0)cursor={id:id,n:left,d:0};else{cursor=null;showMsg(infoName(id));}}
-            else cursor=cursor&&cursor.id===id?null:{id:id,n:n,d:0};
-            $('invName').textContent=infoName(id);renderInv();
-          });g.appendChild(el);
-        }catch(err){console.warn('creative icon',id,err);}
-      });
-      pal.appendChild(g);top.appendChild(pal);pal.scrollTop=psc||0;
-    }
-  }else if(uiMode==='chest'){
-    const t=getChest(furnKey),g=document.createElement('div');g.className='grid g9';
-    for(let i=0;i<27;i++)g.appendChild(mkSlotEl(slotRef(t.slots,i)));
-    top.appendChild(g);
-  }else if(uiMode==='furnace'){
-    const t=getTile(furnKey),wrap=document.createElement('div');wrap.className='furn';
-    const c1=document.createElement('div');c1.className='col';
-    c1.appendChild(mkSlotEl(slotRef(t,'in')));
-    const fl=document.createElement('div');fl.className='flame';fl.innerHTML='<i id="flameI" style="height:'+(t.burnMax>0?Math.max(0,t.burn/t.burnMax*100):0)+'%"></i>';c1.appendChild(fl);
-    c1.appendChild(mkSlotEl(slotRef(t,'fuel',{accept:s=>fuelValue(s.id)>0})));
-    const c2=document.createElement('div');c2.className='col';
-    const pr=document.createElement('div');pr.className='prog';pr.innerHTML='<i id="progI" style="width:'+Math.min(100,t.cook*10)+'%"></i>';c2.appendChild(pr);
-    const c3=document.createElement('div');c3.className='col';c3.appendChild(mkSlotEl(slotRef(t,'out',{takeOnly:true}),{out:true}));
-    wrap.appendChild(c1);wrap.appendChild(c2);wrap.appendChild(c3);top.appendChild(wrap);
-  }else{
-    const pal=document.createElement('div');pal.id='palette';
-    const g=document.createElement('div');g.className='grid g9';
-    const ids=[];for(let id=1;id<NB;id++)if(defs[id]&&id!==ID.WATER&&id!==ID.LAVA&&id!==ID.BEDROCK&&id!==ID.FURNACE_ON&&!defs[id].hid)ids.push(id);
-    for(const k in items)ids.push(+k);
-    ids.forEach(id=>{
-      const el=document.createElement('button');el.className='s';el.appendChild(mkIcon(id));
-      el.addEventListener('mouseenter',()=>{$('invName').textContent=infoName(id);});
-      el.addEventListener('pointerdown',e=>{e.preventDefault();lastPtr={x:e.clientX,y:e.clientY};cursor=cursor?null:{id:id,n:(e.button===2||halfMode)?1:(stackMax(id)>1?64:1),d:0};$('invName').textContent=infoName(id);renderInv();});
-      g.appendChild(el);
-    });
-    pal.appendChild(g);top.appendChild(pal);pal.scrollTop=psc;
-  }
-  const mainEl=$('invMain');mainEl.innerHTML='';
-  for(let i=9;i<36;i++)mainEl.appendChild(mkSlotEl(slotRef(inv,i,{inv:true})));
-  const hot=$('invHot');hot.innerHTML='';
-  for(let i=0;i<9;i++)hot.appendChild(mkSlotEl(slotRef(inv,i,{inv:true}),{sel:i===sel}));
-  buildHotbar();
-  const cEl=$('cursor');
-  if(cursor){cEl.innerHTML='';decorate(cEl,cursor);cEl.style.left=lastPtr.x+'px';cEl.style.top=lastPtr.y+'px';cEl.classList.remove('hidden');}
-  else cEl.classList.add('hidden');
-}
+function updateCursorUI(){return inventoryScreen.updateCursor();}
+function patchInventoryUI(forceFull){return inventoryScreen.patch(forceFull);}
+function mkSlotEl(reference,options){return inventoryScreen.makeSlot(reference,options);}
+function drawChar(canvas){return inventoryScreen.drawCharacter(canvas);}
+function renderInv(){return inventoryScreen.render();}
 function updateFurnUi(){
   if(state!=='inv'||uiMode!=='furnace'||!furnKey)return;
-  const t=getTile(furnKey),f=$('flameI'),p=$('progI');
-  if(f)f.style.height=(t.burnMax>0?Math.max(0,t.burn/t.burnMax*100):0)+'%';
-  if(p)p.style.width=Math.min(100,t.cook*10)+'%';
-  if(furnUi){furnUi=false;renderInv();}
+  inventoryScreen.updateFurnace();
+  if(furnUi){furnUi=false;inventoryScreen.render();}
 }
 /* ---------- книга рецептов ---------- */
-let bookBuilt=false;
-function buildBook(){
-  const list=$('recList');list.innerHTML='';
-  const mk=(id,n)=>{const d=document.createElement('div');d.className='ms';d.appendChild(mkIcon(id));if(n>1){const c=document.createElement('span');c.className='cnt';c.style.fontSize='11px';c.textContent=n;d.appendChild(c);}return d;};
-  const hdr=t=>{const h=document.createElement('div');h.className='sec';h.style.margin='8px 0 2px';h.textContent=t;list.appendChild(h);};
-  hdr('КРАФТ');
-  RECIPES.forEach(r=>{
-    const row=document.createElement('div');row.className='rec';
-    const g=document.createElement('div');g.className='mini';g.style.gridTemplateColumns='repeat('+r.w+',30px)';
-    for(let y=0;y<r.h;y++)for(let x=0;x<r.w;x++){
-      const sp=r.cells[y][x],d=document.createElement('div');d.className='ms';
-      if(sp)d.appendChild(mkIcon(sp==='#log'?ID.LOG:sp==='#wool'?ID.WOOLW:sp));g.appendChild(d);
-    }
-    const ar=document.createElement('div');ar.className='arrow';ar.textContent='➜';
-    const nm=document.createElement('div');nm.className='nm';nm.innerHTML=infoName(r.out)+'<small>'+((r.w>2||r.h>2)?'нужен верстак':'в рюкзаке')+(r.cells.some(c=>c.indexOf('#log')>=0)?' · любое бревно':'')+(r.cells.some(c=>c.indexOf('#wool')>=0)?' · любая шерсть':'')+'</small>';
-    row.appendChild(g);row.appendChild(ar);row.appendChild(mk(r.out,r.n));row.appendChild(nm);list.appendChild(row);
-  });
-  hdr('НИЖНИЙ МИР');
-  ['Переплавь незерак в кирпичи Нижнего мира.','Кварцевая руда добывается железной киркой.','Рамка портала: 4×5 обсидиановых блоков, отверстие 2×3. Зажги внутри огнивом.','Пиглины обменивают золото на редкие предметы.','В Нижнем мире есть пять биомов, крепости и бастионы.'].forEach(t=>{const r=document.createElement('div');r.className='rec';r.innerHTML='<div class=nm>'+t+'</div>';list.appendChild(r);});
-  hdr('ПЛАВКА В ПЕЧИ (10 секунд на предмет)');
-  for(const k in SMELT){
-    const row=document.createElement('div');row.className='rec';
-    const ar=document.createElement('div');ar.className='arrow';ar.textContent='➜';
-    const nm=document.createElement('div');nm.className='nm';nm.innerHTML=infoName(+k)+' → '+infoName(SMELT[k]);
-    row.appendChild(mk(+k));row.appendChild(ar);row.appendChild(mk(SMELT[k]));row.appendChild(nm);list.appendChild(row);
-  }
-  hdr('ТОПЛИВО');
-  const fr=document.createElement('div');fr.className='rec';fr.innerHTML='<div class="nm">Уголь — 8 предметов, бревно и доски — 1,5 предмета, палка — полпредмета</div>';list.appendChild(fr);
-  hdr('ДОБЫЧА');
-  const tips=['Бревно рубится рукой, камень без кирки не даёт ничего. Деревянная кирка берёт камень и уголь.','Железная руда требует каменную кирку, золото и алмазы — железную. Руды ищите в пещерах: алмазы только у самого дна.','Факелы (уголь + палка) освещают пещеры и не дают монстрам появляться рядом.','Зомби и скелеты горят на солнце. Крипер взрывается рядом с вами.'];
-  tips.forEach(t=>{const r=document.createElement('div');r.className='rec';r.innerHTML='<div class="nm">'+t+'</div>';list.appendChild(r);});
-  bookBuilt=true;
-}
-function openBook(){if(!bookBuilt)buildBook();bookOpen=true;show('book',true);const si=$('recSearch');if(si){si.value='';filterRecipes('');}}
-function closeBook(){bookOpen=false;show('book',false);}
-function filterRecipes(q){
-  q=(q||'').trim().toLowerCase();
-  const list=$('recList');if(!list)return;
-  list.querySelectorAll('.rec').forEach(row=>{
-    const t=(row.textContent||'').toLowerCase();
-    row.style.display=!q||t.includes(q)?'':'none';
-  });
-}
+const recipeBook=createRecipeBook({
+  document,getElement:$,recipes:RECIPES,smelting:SMELT,IDs:ID,
+  infoName,makeIcon:mkIcon,
+  onShow:()=>show('book',true),onHide:()=>show('book',false)
+});
+recipeBook.attach();
+
+function buildBook(){return recipeBook.build();}
+function openBook(){bookOpen=true;return recipeBook.open();}
+function closeBook(){bookOpen=false;return recipeBook.close();}
+function filterRecipes(query){return recipeBook.filter(query);}
 document.addEventListener('input',e=>{
-  if(e.target&&e.target.id==='recSearch')filterRecipes(e.target.value);
   if(e.target&&e.target.id==='creSearch')filterCreative(e.target.value);
 });
-function filterCreative(q){
-  q=(q||'').trim().toLowerCase();
-  const pal=$('palette');if(!pal)return;
-  pal.querySelectorAll('.s').forEach(el=>{
-    const t=(el.title||'').toLowerCase();
-    el.style.display=!q||t.includes(q)?'':'none';
-  });
-}
+function filterCreative(query){return inventoryScreen.filterCreative(query);}
 
 /* ---------- состояния ---------- */
 function enterPlay(){
@@ -4136,98 +3740,38 @@ function toMenu(){
   $('bPlay').textContent=loadSave()?'Продолжить мир':'Играть';
 }
 
-/* ---------- ввод ---------- */
-addEventListener('keydown',e=>{
-  if(e.target&&e.target.tagName==='INPUT')return;
-  if(e.code==='F3'){e.preventDefault();debugOn=!debugOn;$('dbg').classList.toggle('hidden',!debugOn);return;}
-  if(journalOpen){if(e.code==='Escape'||e.code==='KeyE'||e.code==='KeyJ'){e.preventDefault();closeJournal();}return;}
-  if(bookOpen){if(e.code==='Escape'||e.code==='KeyE'){e.preventDefault();closeBook();}return;}
-  if(state==='trade'&&(e.code==='Escape'||e.code==='KeyE')){e.preventDefault();closeTrade();return;}
-  if(state==='inv'&&(e.code==='KeyE'||e.code==='Escape')){e.preventDefault();closeInv();return;}
-  if(state==='inv'&&e.code.startsWith('Digit')){selectSlot(+e.code.slice(5)-1);renderInv();return;}
-  if(state==='pause'&&e.code==='Escape'){resumeGame();return;}
-  if(state==='play'&&dragMode&&e.code==='Escape'){pauseGame();return;}
-  if(state!=='play')return;
-  if(e.code==='Space'||e.code.startsWith('Arrow')||e.code==='Tab')e.preventDefault();
-  if(e.repeat)return;
-  keys[e.code]=true;
-  if(e.code==='Space')jumpPress();
-  if(e.code==='KeyF'&&!survival())setFly(!P.fly);
-  if(e.code==='KeyE')openInv('inv');
-  if(e.code==='KeyJ')openJournal();
-  if(e.code==='KeyQ')dropHeld(e.shiftKey);
-  if(e.code==='KeyX'&&state==='play'){
-    const a=inv[sel];
-    // v6.1: в левую руку только факел и щит
-    if(offArr[0]&&offArr[0].ench&&offArr[0].ench.curse_binding&&survival()){showMsg('Проклятие несъёмности не позволяет убрать щит');}
-    else if(a&&!(a.id===ID.TORCH||(items[a.id]&&items[a.id].shield))){showMsg('В левую руку — только факел или щит');}
-    else{inv[sel]=offArr[0];offArr[0]=a;invDirty=true;handSystem.resetOffhand();handSystem.resetMainHand();sfx('stone',.5,1.4);}
+/* ---------- input bindings ---------- */
+function swapOffhand(){
+  const stack=inv[sel];
+  if(offArr[0]&&offArr[0].ench&&offArr[0].ench.curse_binding&&survival()){
+    showMsg('Проклятие несъёмности не позволяет убрать щит');
+  }else if(stack&&!(stack.id===ID.TORCH||(items[stack.id]&&items[stack.id].shield))){
+    showMsg('В левую руку — только факел или щит');
+  }else{
+    inv[sel]=offArr[0];offArr[0]=stack;invDirty=true;
+    handSystem.resetOffhand();handSystem.resetMainHand();sfx('stone',.5,1.4);
   }
-  if(e.code==='KeyP')pauseGame();
-  if(e.code.startsWith('Digit')){const n=+e.code.slice(5);if(n>=1&&n<=9)selectSlot(n-1);}
-});
-addEventListener('keyup',e=>{keys[e.code]=false;});
-addEventListener('blur',()=>{for(const k in keys)keys[k]=false;breaking=false;useEnd();if(state==='play')pauseGame();});
-addEventListener('wheel',e=>{if(state==='play')selectSlot(sel+(e.deltaY>0?1:-1));},{passive:true});
-addEventListener('contextmenu',e=>e.preventDefault());
-addEventListener('pointermove',e=>{
-  lastPtr={x:e.clientX,y:e.clientY};
-});
-document.addEventListener('pointerlockchange',()=>{
-  if(document.pointerLockElement===canvas){dragMode=false;}
-  else if(state==='play'&&!dragMode&&!IS_TOUCH)pauseGame();
-});
-document.addEventListener('pointerlockerror',()=>{dragMode=true;});
-let drag=null,lookId=null,lx=0,ly=0;
-const SENS=.0022;
-canvas.addEventListener('pointerdown',e=>{
-  if(state!=='play')return;
-  if(e.pointerType==='touch'){if(lookId===null){lookId=e.pointerId;lx=e.clientX;ly=e.clientY;canvas.setPointerCapture(e.pointerId);}return;}
-  if(dragMode){drag={x:e.clientX,y:e.clientY,moved:false,btn:e.button};canvas.setPointerCapture(e.pointerId);return;}
-  if(e.button===0)pressAttack();else if(e.button===2)useStart();
-});
-canvas.addEventListener('pointermove',e=>{
-  if(state!=='play')return;
-  if(e.pointerType==='touch'){
-    if(e.pointerId!==lookId)return;
-    P.yaw-=(e.clientX-lx)*.005;P.pitch=Math.max(-1.55,Math.min(1.55,P.pitch-(e.clientY-ly)*.005));lx=e.clientX;ly=e.clientY;return;
-  }
-  if(document.pointerLockElement===canvas){P.yaw-=e.movementX*SENS;P.pitch=Math.max(-1.55,Math.min(1.55,P.pitch-e.movementY*SENS));}
-  else if(drag){
-    if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>5)drag.moved=true;
-    if(drag.moved){P.yaw-=(e.movementX||0)*SENS;P.pitch=Math.max(-1.55,Math.min(1.55,P.pitch-(e.movementY||0)*SENS));}
-  }
-});
-function endPointer(e){
-  if(e.pointerType==='touch'){if(e.pointerId===lookId)lookId=null;return;}
-  if(drag){if(!drag.moved){if(drag.btn===0)pressAttack();else pressUse();}drag=null;}
-  breaking=false;useEnd();
 }
-canvas.addEventListener('pointerup',endPointer);
-canvas.addEventListener('pointercancel',endPointer);
-canvas.addEventListener('lostpointercapture',()=>{breaking=false;useEnd();if(drag)drag=null;if(lookId!==null)lookId=null;});
-function hold(id,down,up){
-  const el=$(id);
-  el.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();el.setPointerCapture(e.pointerId);el.classList.add('down');down();});
-  const end=()=>{el.classList.remove('down');up&&up();};
-  el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);
-  el.addEventListener('lostpointercapture',()=>{el.classList.remove('down');up&&up();});
-}
-hold('tJump',()=>{keys.jump=true;jumpPress();},()=>{keys.jump=false;});
-hold('tDown',()=>{keys.down=true;},()=>{keys.down=false;});
-hold('tBreak',()=>pressAttack(),()=>{breaking=false;});
-hold('tPlace',()=>useStart(),()=>useEnd());
-hold('tFly',()=>{if(!survival())setFly(!P.fly);});
-hold('tInv',()=>openInv('inv'));
-hold('tMenu',()=>pauseGame());
-(function(){
-  const joy=$('joy'),knob=$('joyK');let id=null,cx=0,cy=0;
-  const set=(x,y)=>{let dx=x-cx,dy=y-cy;const l=Math.hypot(dx,dy),R=48;if(l>R){dx*=R/l;dy*=R/l;}knob.style.transform='translate('+dx+'px,'+dy+'px)';mv.x=dx/R;mv.y=dy/R;};
-  joy.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();id=e.pointerId;joy.setPointerCapture(id);const r=joy.getBoundingClientRect();cx=r.left+r.width/2;cy=r.top+r.height/2;set(e.clientX,e.clientY);});
-  joy.addEventListener('pointermove',e=>{if(e.pointerId===id)set(e.clientX,e.clientY);});
-  const end=e=>{if(e.pointerId!==id)return;id=null;mv.x=mv.y=0;knob.style.transform='';};
-  joy.addEventListener('pointerup',end);joy.addEventListener('pointercancel',end);
-})();
+const inputSystem=createInputSystem({
+  window,document,getCanvas:()=>canvas,getState:()=>state,getPlayer:()=>P,
+  keys,move:mv,gamepadInput,isTouch:()=>IS_TOUCH,
+  getDragMode:()=>dragMode,setDragMode:value=>{dragMode=value;},
+  getJournalOpen:()=>journalOpen,getBookOpen:()=>bookOpen,
+  getDebugOn:()=>debugOn,setDebugOn:value=>{debugOn=value;},
+  isSurvival:()=>survival(),jumpPress,setFly,
+  openInventory:openInv,closeInventory:closeInv,
+  openJournal,closeJournal,closeBook,closeTrade,pauseGame,resumeGame,
+  dropHeld,swapOffhand,
+  selectSlot:index=>{selectSlot(index);if(state==='inv')renderInv();},
+  renderInventory:renderInv,
+  pressAttack,pressUse,useStart,useEnd,
+  showMessage:showMsg,getHeld:held,
+  setBreaking:value=>{breaking=value;},getBreaking:()=>breaking,
+  getHalfMode:()=>halfMode,
+  getSelectedSlot:()=>sel,getLastPointer:()=>lastPtr,setLastPointer:value=>{lastPtr=value;},
+  onDebug:()=>{$('dbg').classList.toggle('hidden',!debugOn);}
+});
+inputSystem.attach();
 function setMode(m){
   gameMode=m;$('mSurv').classList.toggle('on',m==='survival');$('mCre').classList.toggle('on',m==='creative');
   if(m==='creative'){P.hp=20;P.food=20;}else setFly(false);statDirty=true;statCache='';

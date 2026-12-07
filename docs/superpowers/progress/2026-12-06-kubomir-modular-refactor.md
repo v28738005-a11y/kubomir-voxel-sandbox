@@ -67,3 +67,9 @@ Working branch: `refactor/modular-architecture`
 - Final verification: GitHub Actions run `47875369531` passed on commit `867c4d85748d63cc116ebefc7c53fb1a60077451`. `npm run test:all` passed: all Node syntax/regression checks, source-scraping hygiene and project audit passed; Playwright **51/51** passed, including startup-to-play, UI/runtime, fishing, all projectile/TNT tests, save queue and the exact 36-case world-generation baseline.
 - Boundary note for Stage 7: `game.js` still coordinates DOM inventory rendering, recipe-grid interactions, HUD and keyboard/touch/gamepad listeners. Those remain intentionally assigned to the next UI extraction stage; the current gameplay/entity factories do not own DOM markup.
 
+
+## Stage 7 / Task 9 — in progress
+- Added initial native ESM UI factories: `ui/hud.js`, `ui/inventory-screen.js`, `ui/recipe-book.js` and `ui/input.js`, with a barrel export in `ui/index.js`.
+- Connected `core/game.js` to the factories. HUD/hotbar, inventory/creative/chest/furnace screen DOM, crafting-grid gestures, recipe-book rendering/filtering and keyboard/pointer/touch/gamepad listeners now delegate through UI modules; game state and gameplay actions are injected by getters/callbacks.
+- Added a first browser suite covering preserved hotbar/stat IDs, Russian recipe search, inventory open/close + grid/cursor return, and keyboard/wheel/modal-input lifecycle. Node module-boundary and project-structure checks were updated.
+- Next: run the full workflow, repair integration issues exposed by startup/UI behavior tests, then add stronger keyboard/gamepad/pointer-lock and inventory DOM-preservation assertions before closing Stage 7.
