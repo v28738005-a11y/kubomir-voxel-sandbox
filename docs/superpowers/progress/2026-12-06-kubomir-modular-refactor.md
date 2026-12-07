@@ -16,7 +16,7 @@ Working branch: `refactor/modular-architecture`
 - Stage 1B: captured 36 SHA-256 golden hashes from source commit `e47b07e6ae999c20a282a240c1d8094ff7fcf4cb` (3 seeds × 4 dimensions × 3 chunk coordinates), stored in `tests/fixtures/world-generation.v12.5.0.json`. Generator algorithm remained unchanged. CI run `47664588453` passed.
 - Stage 1C: ten tests which extracted code from `game.js` replaced with browser/runtime behavior checks. Source-scraping guard added. Fixed V9 adapter omission of `item`. CI run `47668780415` passed: Node suite passed and 21/21 Playwright tests passed.
 
-## Stage 2 / Task 4 implementation in progress
+## Stage 2 / Task 4 — complete
 - Added `src/main.js`, `src/core/state.js`, `src/core/extension-api.js`. Core state provides stable `app`, `world`, `player`, `ui`, `entities`, registry, module and extension slices.
 - `main.js` sequentially imports V8 content, V9 Adventure and then the core engine; the ESM entrypoint explicitly awaits exported `startGame()`.
 - `game.js` now imports the state/extension APIs, routes legacy V8/V9 installer calls through the compatibility boundary and no longer starts storage/game loop as an import side effect.
@@ -24,12 +24,13 @@ Working branch: `refactor/modular-architecture`
 - Static project audit and Node syntax checks now cover all new ESM files and enforce the single module entrypoint / classic Three.js CDN contract.
 - README and `docs/PROJECT_STRUCTURE.md` describe the native ESM bootstrap and test commands.
 - The RED test for this stage was confirmed by CI run `47669968206`: it reported the old three local classic scripts instead of the expected single ESM entrypoint. Twenty other browser tests passed; the icon audit timed out at its 120-second default during that loaded run. It now waits for startup readiness and has a dedicated 300-second timeout; the full icon assertions are retained.
-- Next gate: GitHub Actions full `npm run test:all` on the native ESM implementation; verify ESM import order/startup, all browser behavior specs and 36/36 generation hashes.
+- Verification: GitHub Actions run `47673743488` passed the full `npm run test:all` gate, including Node regressions, project audit, ESM bootstrap/startup, 22/22 browser tests and the 36 golden world-generation cases.
 
-## Stage 3 / Task 5 implementation in progress
+## Stage 3 / Task 5 — complete
 - Extracted the stable base block/item/texture ID tables into `src/content/core-registry.js`; `core/game.js` now consumes the factory without changing numeric values.
 - Split the V8 expansion into `content/catalog.js`, `content/expansion/index.js`, `migrations.js` and `codex-ui.js`. The legacy `KubomirV8.install(api)` entry remains exported on the same global facade.
 - Split Adventure into an ESM installer and focused modules for equipment/combat, dungeon archetypes and generation, events, exploration, and persistence. The `KubomirV9.install(api)` global facade and public API shape are preserved.
 - Replaced the dungeon regression that evaluated `adventure.js` source in a VM with direct imports of production dungeon/persistence modules. Added ESM module and save-ID/migration assertions.
 - Updated browser ESM import to resolve relative to the project path so GitHub Pages subpath hosting is supported.
-- Stage 3 is not complete until the full GitHub Actions `npm run test:all` passes, including startup, all existing behavior checks, and 36 golden world-generation hashes.
+- The first CI attempt (`47834160472`) exposed a leaked `VERSION` reference in the extracted codex module; this was removed in follow-up commit `09d2f77` by keeping the UI module focused on UI exports.
+- Final verification: GitHub Actions run `47834386254` passed `npm run test:all`: all Node syntax/regression checks passed, the structure audit passed, browser startup and integration passed, 22/22 Playwright tests passed, and the world-generation parity test passed for all 36 seed/dimension/chunk cases.
