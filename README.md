@@ -7,7 +7,7 @@
 > v12.3 — ревизия реального поведения: исправлены размещение станций и декора, алхимия, зачарования, ремонт, щит, лук, проклятия, награды и сохранение состояния. Все перечисленные сценарии проверяются автоматизированными runtime- и регрессионными тестами. Контент v11, редкий спавн структур и двухблочная кровать сохранены.
 
 Дополнение по производительности чанков: [docs/UPDATE-12.5.0-PERFORMANCE.md](docs/UPDATE-12.5.0-PERFORMANCE.md). Подробности релиза: [docs/UPDATE-12.5.0.md](docs/UPDATE-12.5.0.md), [docs/UPDATE-12.4.md](docs/UPDATE-12.4.md), [docs/UPDATE-12.3.md](docs/UPDATE-12.3.md), [docs/UPDATE-12.0.md](docs/UPDATE-12.0.md), [docs/UPDATE-11.0.md](docs/UPDATE-11.0.md) и [docs/DUNGEON_BLUEPRINTS_11.0.md](docs/DUNGEON_BLUEPRINTS_11.0.md).
-Карта каталогов, назначение модулей и правила добавления новых файлов: [docs/PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md). Модули игрока и сущностей размещены в `src/gameplay/` и `src/entities/`. Рыбалка вынесена в отдельную подсистему `src/gameplay/fishing.js`. Журнал заданий и экран обмена выделены в `src/ui/quest-journal.js` и `src/ui/trading-screen.js`. Полёт стрел и TNT обслуживаются `src/entities/projectiles.js`. HUD, рюкзак, книга рецептов и управление вынесены в `src/ui/`.
+Карта каталогов, назначение модулей и правила добавления новых файлов: [docs/PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md). Правила разработки, тестирования и обновления baseline: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Модули игрока и сущностей размещены в `src/gameplay/` и `src/entities/`. Рыбалка вынесена в отдельную подсистему `src/gameplay/fishing.js`. Журнал заданий и экран обмена выделены в `src/ui/quest-journal.js` и `src/ui/trading-screen.js`. Полёт стрел и TNT обслуживаются `src/entities/projectiles.js`. HUD, рюкзак, книга рецептов и управление вынесены в `src/ui/`.
 
 Модульная сборка браузерной voxel-игры на базе оригинального «Кубомир v7.0.11». Включает расширенный Верхний мир, Нижний мир с крупными структурами и два новых игровых измерения — Край и Эфир.
 
@@ -277,4 +277,13 @@ node tests/run-all.cjs
 
 ## Проверки и публикация
 
-При каждом push в `main` GitHub Actions запускает регрессионный набор `node tests/run-all.cjs`; публикация GitHub Pages выполняется только после успешного прохождения тестов.
+Требуется Node.js 20 или новее. Основные команды:
+
+- `npm ci` — установка зафиксированных dev-зависимостей.
+- `npm run test:unit` — синтаксические проверки ESM, Node-регрессии и архитектурный аудит.
+- `npm run test:browser` — браузерные проверки Playwright (после `npx playwright install chromium`).
+- `npm run test:all` — полный quality gate, используемый GitHub Actions и Pages.
+
+Локальный запуск без сборщика: `python3 -m http.server 8000`, затем открыть `http://localhost:8000`. Используйте HTTP, а не `file://`, чтобы native ESM imports работали корректно. Three.js 0.160.0 остаётся classic CDN script; локальные модули загружаются напрямую.
+
+Публикация GitHub Pages запускает `npm run test:all` до загрузки статического артефакта. Подробные правила разработки и обновления golden fixture: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

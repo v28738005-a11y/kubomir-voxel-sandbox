@@ -70,7 +70,10 @@ const requiredPaths = [
   'assets/reference/dungeon-concept-sheet.png',
   'tests/regression',
   'tests/tools',
-  'docs/reports'
+  'docs/reports',
+  'docs/DEVELOPMENT.md',
+  '.github/workflows/ci.yml',
+  '.github/workflows/pages.yml'
 ];
 const missingRequiredPaths = requiredPaths.filter((relativePath) => {
   return !fs.existsSync(path.join(root, relativePath));
@@ -132,6 +135,68 @@ for (const markdownFile of markdownFiles) {
 }
 
 
+
+const codeFiles=[];
+function walkCode(directory){
+  for(const entry of fs.readdirSync(directory,{withFileTypes:true})){
+    const absolute=path.join(directory,entry.name);
+    if(entry.isDirectory()){
+      if(!['node_modules','.git','coverage','playwright-report','test-results'].includes(entry.name))walkCode(absolute);
+    }else if(entry.isFile()&&/\.(?:js|mjs|cjs)$/.test(entry.name)){
+      codeFiles.push(absolute);
+    }
+  }
+}
+walkCode(path.join(root,'src'));
+walkCode(path.join(root,'tests'));
+const importPatterns=[
+  /\bimport\s+[^'"]*?\s+from\s+['"]([^'"]+)['"]/g,
+  /\bexport\s+(?:\*|\{[\s\S]*?\})\s+from\s+['"]([^'"]+)['"]/g,
+  /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+  /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g
+];
+const brokenImports=[];
+let relativeImportsChecked=0;
+for(const file of codeFiles){
+  const source=fs.readFileSync(file,'utf8');
+  for(const pattern of importPatterns){
+    pattern.lastIndex=0;
+    for(const match of source.matchAll(pattern)){
+      const specifier=match[1];
+      if(!specifier.startsWith('./')&&!specifier.startsWith('../'))continue;
+      relativeImportsChecked++;
+      const target=path.resolve(path.dirname(file),specifier);
+      if(!target.startsWith(root+path.sep)||!fs.existsSync(target)){
+        brokenImports.push({file:path.relative(root,file),specifier});
+      }
+    }
+  }
+}
+
+const packageJson=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
+const coreStateSource=fs.readFileSync(path.join(root,'src/core/state.js'),'utf8');
+const packageVersion=packageJson.version||null;
+const stateSaveSchema=Number((coreStateSource.match(/DEFAULT_SAVE_SCHEMA\s*=\s*(\d+)/)||[])[1]);
+const gameSaveSchema=Number((coreGameSource.match(/SAVE_SCHEMA\s*=\s*(\d+)/)||[])[1]);
+const versionConsistentWithPackage=!!sourceVersion&&sourceVersion===packageVersion;
+const saveSchemaConsistent=Number.isInteger(stateSaveSchema)&&stateSaveSchema===gameSaveSchema&&stateSaveSchema===11;
+const regressionSourceScrapingGuard=(()=>{
+  const regressionRoot=path.join(root,'tests/regression');
+  const forbidden=['src','core','game.js'].join('/');
+  const violations=[];
+  function walk(directory){
+    for(const entry of fs.readdirSync(directory,{withFileTypes:true})){
+      const absolute=path.join(directory,entry.name);
+      if(entry.isDirectory())walk(absolute);
+      else if(entry.isFile()&&entry.name.endsWith('.cjs')&&path.resolve(absolute)!==path.join(regressionRoot,'test-no-source-scraping.cjs')){
+        if(fs.readFileSync(absolute,'utf8').includes(forbidden))violations.push(path.relative(root,absolute));
+      }
+    }
+  }
+  walk(regressionRoot);
+  return {ok:violations.length===0,violations};
+})();
+
 const coreGameSource = fs.readFileSync(path.join(root, 'src/core/game.js'), 'utf8');
 const uiCompositionValid = [
   /createHud\s*\(/,
@@ -187,6 +252,14 @@ const report = {
   registryVersion,
   adventureVersion,
   versionConsistent,
+  packageVersion,
+  versionConsistentWithPackage,
+  stateSaveSchema,
+  gameSaveSchema,
+  saveSchemaConsistent,
+  relativeImportsChecked,
+  brokenImports,
+  regressionSourceScrapingGuard,
   audit: 'organized-source-tree',
   entry: 'index.html',
   localReferences,
@@ -213,6 +286,10 @@ const report = {
 
 assert.deepEqual(missingLocalReferences, [], 'All local HTML assets must exist');
 assert.deepEqual(missingRequiredPaths, [], 'All expected project sections must exist');
+assert.deepEqual(brokenImports, [], 'All relative ESM, dynamic import and CommonJS targets must exist inside the repository');
+assert.equal(versionConsistentWithPackage, true, 'package.json and release metadata must share the same version');
+assert.equal(saveSchemaConsistent, true, 'core state and runtime must both preserve save schema 11');
+assert.equal(regressionSourceScrapingGuard.ok, true, 'Regression tests must not inspect src/core/game.js');
 assert.equal(correctScriptOrder, true, 'Only the native ESM main entrypoint may be referenced locally from HTML');
 assert.equal(correctModuleEntry, true, 'The single local entrypoint must use type=module');
 assert.equal(threeRemainsClassic, true, 'Three.js 0.160.0 must remain a classic CDN script before the ESM entrypoint');
@@ -235,6 +312,11 @@ console.log('Project structure audit passed:', {
   scriptOrder: correctScriptOrder,
   version: sourceVersion,
   versionConsistent,
+  versionConsistentWithPackage,
+  saveSchemaConsistent,
+  relativeImportsChecked,
+  brokenImports: brokenImports.length,
+  regressionSourceScrapingGuard: regressionSourceScrapingGuard.ok,
   expectedPaths: requiredPaths.length,
   markdownFiles: markdownFiles.length,
   markdownLinks: brokenMarkdownLinks.length,

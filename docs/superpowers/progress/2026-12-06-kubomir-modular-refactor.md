@@ -77,3 +77,11 @@ Working branch: `refactor/modular-architecture`
 - Final verification: GitHub Actions run `48085559478` passed on commit `7fa5711ecb22b55ab8d0ae53bd9ab0ebd48baac9`. All Node syntax/regression/hygiene checks and the project architecture audit passed; Playwright **64/64** passed. The existing 36 world-generation golden cases remained unchanged.
 - Boundary: core retains state transitions, save/load orchestration, game-loop coordination and thin API adapters; detailed DOM rendering and input event handling live in UI feature modules.
 
+
+## Stage 8 / Task 10 — in progress
+- Added the canonical contributor guide `docs/DEVELOPMENT.md`: native ESM/local static hosting, dependency boundaries, release/ID/schema compatibility, golden-hash update policy, test commands and CI/Pages behavior.
+- Updated README and project structure documentation to use `npm run test:all` as the full quality gate and link the contributor guide.
+- Updated GitHub Pages build to use Node 20, `npm ci`, install Playwright Chromium with system dependencies, run `npm run test:all`, and upload only `index.html`, `src/` and `assets/` (not `node_modules`, tests or docs).
+- Extended architecture audit to verify static/dynamic relative imports and CommonJS targets, required documentation/workflow paths, package/release version consistency, schema 11 consistency, markdown/HTML links, and regression source-scraping hygiene.
+- Remaining: replace browser tests' dependence on the temporary `KubomirTestAPI` with direct feature-module imports and existing supported read-only diagnostics, remove the temporary facade, then complete final CI/Pages checks and prepare a draft PR. No changes to `main`.
+
