@@ -20,6 +20,10 @@ export function createExtensionApi(coreState) {
       }
       const result = requireInstaller(moduleRef, 'V8 content').call(moduleRef, adapter);
       coreState.extensions.contentInstalled = true;
+      coreState.registries.ids = adapter.ID;
+      coreState.registries.itemIds = adapter.IT;
+      coreState.registries.textures = adapter.T;
+      coreState.registries.blockCount = adapter.NB;
       coreState.registries.blocks = adapter.defs;
       coreState.registries.items = adapter.items;
       coreState.registries.recipes = adapter.RECIPES;

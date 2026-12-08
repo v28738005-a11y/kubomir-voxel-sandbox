@@ -33,6 +33,7 @@
 - `rendering/icons.js` владеет кэшем иконок блоков/предметов, alias resolution и audit всех зарегистрированных изображений.
 - `rendering/scene.js` создаёт Three.js scene/cameras и chunk mesher. Ключевые настройки контекста и device-aware pixel ratio закреплены в `getRendererSettings`.
 - `rendering/hand.js` владеет первой/второй рукой и mapping held-item transforms.
+- `rendering/block-geometry.js` содержит общие объёмы частичных блоков для рендера, raycast, иконок и физики.
 - `audio/audio.js` владеет Web Audio buses, SFX, music loop, ambience и weather audio. Инициализация lazy и idempotent.
 - World generation не импортирует rendering; связь идёт через chunk-mesher callbacks.
 
@@ -95,6 +96,7 @@ node tests/run-all.cjs
 
 - `src/ui/quest-journal.js` — рендеринг статусов, описаний и наград журнала заданий по injected Adventure state.
 - `src/ui/trading-screen.js` — DOM строк обмена, disabled-состояния и обработчики стандартных/пользовательских торговых действий.
+- `src/ui/catalog-filter.js` — общие правила фильтрации творческого каталога, используемые экраном инвентаря.
 
 ## Разработка и проверка
 

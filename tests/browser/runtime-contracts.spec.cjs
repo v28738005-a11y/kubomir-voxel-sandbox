@@ -3,9 +3,60 @@
 const { test, expect } = require('@playwright/test');
 
 async function loadRegistry(page) {
-  await page.goto('/?test-api=1', { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => !!window.KubomirTestAPI?.registries?.snapshot);
-  return page.evaluate(() => window.KubomirTestAPI.registries.snapshot());
+  await page.goto('/', {waitUntil:'domcontentloaded'});
+  await page.waitForFunction(() => window.KubomirStartupAudit?.snapshot?.().ready === true &&
+    !!window.KubomirCoreState?.registries?.blocks && !!window.KubomirCoreState?.registries?.ids,
+    null,{timeout:90000});
+  return page.evaluate(async () => {
+    const [{DEFAULT_SAVE_SCHEMA},{createCreativeCategoryFilter}] = await Promise.all([
+      import(new URL('./src/core/state.js',location.href).href),
+      import(new URL('./src/ui/catalog-filter.js',location.href).href)
+    ]);
+    const core=window.KubomirCoreState,registries=core.registries;
+    const defs=registries.blocks,items=registries.items,ID=registries.ids;
+    const itemDefs=Object.keys(items).map(rawId=>{
+      const id=Number(rawId),item=items[rawId];
+      return {
+        id,name:item.name,stack:item.stack||64,
+        placeBlock:Number.isInteger(item.placeBlock)?item.placeBlock:null,
+        category:item.category||null,tool:item.tool||null,
+        armor:item.armor===undefined?null:item.armor,
+        potion:!!item.potion,enchantment:!!item.enchantment,
+        enchantKey:item.enchantKey||null,
+        food:Number.isFinite(item.food)?item.food:null,
+        dur:Number.isFinite(item.dur)?item.dur:null
+      };
+    });
+    const blocks=defs.map((d,id)=>d?{
+      id,name:d.name,top:d.top,bot:d.bot,side:d.side,
+      solid:!!d.solid,opaque:!!d.opaque,liquid:!!d.liquid,
+      part:!!d.part,cross:!!d.cross,shape:d.shape||null,
+      dropItemId:d.dropItemId||null,hard:d.hard
+    }:null).filter(Boolean);
+    const recipes=registries.recipes.map(recipe=>({
+      out:recipe.out,n:recipe.n||1,w:recipe.w,h:recipe.h,rows:recipe.rows||null
+    }));
+    const filter=createCreativeCategoryFilter({items,defs,getInfo:id=>defs[id]||items[id]});
+    const v8=window.KubomirV8||{};
+    const v9=window.KubomirV9||{};
+    return {
+      version:core.app.version,saveSchema:core.app.saveSchema,
+      saveSchemaConstant:DEFAULT_SAVE_SCHEMA,
+      ids:ID,itemIds:registries.itemIds,textures:registries.textures,
+      blocks,itemDefs,recipes,
+      content:v8.content||null,
+      v8:{version:v8.version||null,hasContent:!!v8.content,hasMigrator:typeof v8.migrateLegacySave==='function'},
+      adventure:{
+        version:v9.version||null,
+        functions:Object.keys(v9).filter(key=>typeof v9[key]==='function'),
+        installError:window.__kubomirV9InstallError||null,
+        dungeonArchetypes:Array.isArray(v9.dungeonArchetypes)
+          ?v9.dungeonArchetypes.map(d=>({key:d.key,name:d.name,dimension:d.dimension})):[],
+        snapshot:typeof v9.snapshot==='function'?v9.snapshot():null
+      },
+      categoryMatches:(id,isBlock,tab)=>filter(id,isBlock,tab)
+    };
+  });
 }
 
 test('release registries retain stable IDs, valid aliases and content metadata', async ({ page }) => {
@@ -29,15 +80,22 @@ test('release registries retain stable IDs, valid aliases and content metadata',
   }
   expect(registry.ids.BED_FOOT_0).toBe(240);
   expect(registry.ids.BED_HEAD_3).toBe(247);
-  expect(registry.content.activeBiomes).toBeGreaterThanOrEqual(42);
+  expect(registry.content.activeBiomes.length).toBeGreaterThanOrEqual(42);
 });
 
 test('all registered custom block geometry is renderable, finite and contained in its voxel', async ({ page }) => {
   const registry = await loadRegistry(page);
   const partIds = registry.blocks.filter(block => block.part && !block.cross).map(block => block.id);
-  const geometry = await page.evaluate(ids => ids.map(id => ({
-    id, boxes:window.KubomirTestAPI.geometry.partBoxes(id,true)
-  })), partIds);
+  const geometry = await page.evaluate(async ids => {
+    const {createPartBoxes}=await import(new URL('./src/rendering/block-geometry.js',location.href).href);
+    const state=window.KubomirCoreState.registries,defs=state.blocks,ID=state.ids;
+    const SOLID=new Uint8Array(defs.length),OPAQUE=new Uint8Array(defs.length),PART=new Uint8Array(defs.length);
+    for(let id=0;id<defs.length;id++)if(defs[id]){
+      SOLID[id]=defs[id].solid?1:0;OPAQUE[id]=defs[id].opaque?1:0;PART[id]=defs[id].part?1:0;
+    }
+    const boxes=createPartBoxes({defs,ID,FD:[[0,-1],[1,0],[0,1],[-1,0]],SOLID,OPAQUE,PART});
+    return ids.map(id=>({id,boxes:boxes(id,0,0,0,()=>ID.AIR,true)}));
+  }, partIds);
 
   expect(geometry.length).toBeGreaterThan(40);
   for (const item of geometry) {
@@ -58,21 +116,24 @@ test('all registered custom block geometry is renderable, finite and contained i
     'CARTOGRAPHY_TABLE_BLOCK','FLETCHING_TABLE_BLOCK','GRINDSTONE_BLOCK','LECTERN_BLOCK'
   ];
   const blockIds = registry.content.blockIds;
-  const stationGeometry = await page.evaluate(ids => ids.map(id =>
-    window.KubomirTestAPI.geometry.partBoxes(id,true).length
-  ), stations.map(key => blockIds[key]));
+  const stationGeometry = await page.evaluate(async ids => {
+    const {createPartBoxes}=await import(new URL('./src/rendering/block-geometry.js',location.href).href);
+    const state=window.KubomirCoreState.registries,defs=state.blocks,ID=state.ids;
+    const SOLID=new Uint8Array(defs.length),OPAQUE=new Uint8Array(defs.length),PART=new Uint8Array(defs.length);
+    for(let id=0;id<defs.length;id++)if(defs[id]){
+      SOLID[id]=defs[id].solid?1:0;OPAQUE[id]=defs[id].opaque?1:0;PART[id]=defs[id].part?1:0;
+    }
+    const boxes=createPartBoxes({defs,ID,FD:[[0,-1],[1,0],[0,1],[-1,0]],SOLID,OPAQUE,PART});
+    return ids.map(id=>boxes(id,0,0,0,()=>ID.AIR,true).length);
+  },stations.map(key=>blockIds[key]));
   expect(stationGeometry).toHaveLength(stations.length);
-  expect(stationGeometry.every(count => count >= 3)).toBe(true);
+  expect(stationGeometry.every(count=>count>=3)).toBe(true);
 });
 
 test('all registered block and item icons render visible pixels', async ({ page }) => {
   test.setTimeout(300_000);
   await loadRegistry(page);
-  await page.waitForFunction(() => {
-    try { return window.KubomirStartupAudit.snapshot().ready === true; }
-    catch { return false; }
-  }, null, { timeout: 90_000 });
-  const audit = await page.evaluate(() => window.KubomirTestAPI.icons.audit());
+  const audit = await page.evaluate(() => window.KubomirIconAudit.run());
   expect(audit.ok).toBe(true);
   expect(audit.failures).toEqual([]);
   expect(audit.blocks).toBeGreaterThan(480);
@@ -83,15 +144,16 @@ test('all registered block and item icons render visible pixels', async ({ page 
 test('creative catalogue filters expose stations, potions, enchantments and decor', async ({ page }) => {
   const registry = await loadRegistry(page);
   const visible = await page.evaluate(data => {
-    const api=window.KubomirTestAPI,content=data.content;
+    const content=window.KubomirV8.content;
+    const match=(id,isBlock,tab)=>data.categoryMatches(id,isBlock,tab);
     return {
-      stations:content.stations.every(id=>api.icons.categoryMatches(id,false,'stations')),
-      potions:content.potionCatalog.every(item=>api.icons.categoryMatches(item.itemId,false,'potions')),
-      enchantments:content.enchantments.every(item=>api.icons.categoryMatches(item.itemId,false,'enchantments')),
-      decor:content.decor.every(id=>api.icons.categoryMatches(id,false,'decor')),
-      all:data.itemDefs.every(item=>api.icons.categoryMatches(item.id,false,'all'))
+      stations:content.stations.every(id=>match(id,false,'stations')),
+      potions:content.potionCatalog.every(item=>match(item.itemId,false,'potions')),
+      enchantments:content.enchantments.every(item=>match(item.itemId,false,'enchantments')),
+      decor:content.decor.every(id=>match(id,false,'decor')),
+      all:data.itemDefs.every(item=>match(item.id,false,'all'))
     };
-  }, registry);
+  },registry);
   expect(visible.stations).toBe(true);
   expect(visible.potions).toBe(true);
   expect(visible.enchantments).toBe(true);
@@ -100,43 +162,31 @@ test('creative catalogue filters expose stations, potions, enchantments and deco
 });
 
 test('V8 and Adventure extension APIs are installed and preserve v11 dungeon catalog', async ({ page }) => {
-  const registry = await loadRegistry(page);
-  const result = await page.evaluate(() => ({
-    v8:window.KubomirTestAPI.extensions.version8(),
-    adventure:window.KubomirTestAPI.adventure.snapshot()
-  }));
-  expect(result.v8.version).toBe('12.5.0');
-  expect(result.v8.hasContent).toBe(true);
-  expect(result.v8.hasMigrator).toBe(true);
-  expect(result.adventure.version).toBe('12.5.0');
-  expect(result.adventure.installError).toBeNull();
-  expect(
-    result.adventure.functions,
-    `Adventure installation error: ${result.adventure.installError || 'no diagnostic'}`
-  ).not.toEqual(['install']);
-  for (const method of [
+  const registry=await loadRegistry(page);
+  expect(registry.v8.version).toBe('12.5.0');
+  expect(registry.v8.hasContent).toBe(true);
+  expect(registry.v8.hasMigrator).toBe(true);
+  expect(registry.adventure.version).toBe('12.5.0');
+  expect(registry.adventure.installError).toBeNull();
+  for(const method of [
     'applyPotion','modifyAttackDamage','modifyIncomingDamage','modifyBlockDrops',
     'noteDimensionVisit','snapshot','load','tameTarget','update','updateBoat'
-  ]) {
-    expect(result.adventure.functions, `Adventure public method ${method}`).toContain(method);
-  }
-
-  const dungeons = result.adventure.dungeonArchetypes;
+  ])expect(registry.adventure.functions).toContain(method);
+  const dungeons=registry.adventure.dungeonArchetypes;
   expect(dungeons).toHaveLength(12);
-  for (const dimension of ['overworld','nether','end','aether']) {
+  for(const dimension of ['overworld','nether','end','aether']){
     expect(dungeons.filter(dungeon=>dungeon.dimension===dimension)).toHaveLength(3);
   }
-  expect(registry.content.activeBiomes).toBeGreaterThanOrEqual(42);
+  expect(registry.content.activeBiomes.length).toBeGreaterThanOrEqual(42);
 });
 
 test('legacy saves migrate stack IDs without rewriting schema-11 saves', async ({ page }) => {
-  await loadRegistry(page);
-  const result = await page.evaluate(() => {
-    const api=window.KubomirTestAPI.extensions;
-    const old=api.migrateLegacySave({
+  const registry=await loadRegistry(page);
+  const result=await page.evaluate(() => {
+    const old=window.KubomirV8.migrateLegacySave({
       v:7,seed:123,inv:[{id:239,n:1}],armor:[],off:{id:254,n:1},tiles:[],drops:[]
     });
-    const current=api.migrateLegacySave({v:10,seed:123,inv:[{id:700,n:1}],mods:[]});
+    const current=window.KubomirV8.migrateLegacySave({v:10,seed:123,inv:[{id:700,n:1}],mods:[]});
     return {old,current};
   });
   expect(result.old.v).toBe(10);

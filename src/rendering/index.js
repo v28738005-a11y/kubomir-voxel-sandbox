@@ -22,3 +22,4 @@ export {
 } from './scene.js';
 
 export { classifyHeldItem, createHandSystem } from './hand.js';
+export { createPartBoxes } from './block-geometry.js';

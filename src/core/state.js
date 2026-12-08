@@ -1,5 +1,5 @@
 const DEFAULT_VERSION = '12.5.0';
-const DEFAULT_SAVE_SCHEMA = 11;
+export const DEFAULT_SAVE_SCHEMA = 11;
 
 /**
  * Creates stable state slices shared by the browser runtime.
@@ -14,7 +14,7 @@ export function createCoreState(options = {}) {
     player: { instance: null },
     ui: { phase: 'menu' },
     entities: { mobs: null, villagers: null, projectiles: null },
-    registries: { blocks: null, items: null, recipes: null, biomes: null },
+    registries: { ids: null, itemIds: null, textures: null, blockCount: null, blocks: null, items: null, recipes: null, biomes: null },
     extensions: {
       contentInstalled: false,
       adventureInstalled: false,

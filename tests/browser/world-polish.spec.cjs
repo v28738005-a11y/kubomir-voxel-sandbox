@@ -2,10 +2,6 @@
 
 const { test, expect } = require('@playwright/test');
 
-'use strict';
-
-const { test, expect } = require('@playwright/test');
-
 async function loadRuntime(page) {
   await page.goto('/', {waitUntil:'domcontentloaded'});
   await page.waitForFunction(() => window.KubomirStartupAudit?.snapshot?.().ready === true);
