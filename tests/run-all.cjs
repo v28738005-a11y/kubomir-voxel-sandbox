@@ -21,6 +21,7 @@ const checks = [
   ['syntax: Adventure events', '--check', 'src/systems/adventure/events.js'],
   ['syntax: Adventure exploration', '--check', 'src/systems/adventure/exploration.js'],
   ['syntax: Adventure persistence', '--check', 'src/systems/adventure/persistence.js'],
+  ['syntax: quest progression', '--check', 'src/systems/quests.js'],
   ['syntax: world noise', '--check', 'src/world/noise.js'],
   ['syntax: world chunk store', '--check', 'src/world/chunks.js'],
   ['syntax: world structures', '--check', 'src/world/structures.js'],
