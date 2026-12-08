@@ -73,7 +73,7 @@ Fixture: `tests/fixtures/world-generation.v12.5.0.json`.
 
 Pull-request/push quality gate: workflow `.github/workflows/ci.yml`, команда `npm run test:all`.
 
-GitHub Pages workflow `.github/workflows/pages.yml` запускает тот же gate, затем формирует статический артефакт из `index.html`, `src/` и `assets/`. Каталоги тестов, документации и `node_modules` в deployed site не копируются. Pages deploy выполняется только после успешного build job.
+GitHub Pages workflow `.github/workflows/pages.yml` запускает тот же gate, затем формирует статический артефакт из `index.html`, `src/` и `assets/`. На pull request выполняются quality gate, configure-pages и сборка/загрузка артефакта, но deploy job пропускается. Реальная публикация разрешена только для push или ручного запуска на `main`. Каталоги тестов, документации и `node_modules` в deployed site не копируются. Pages deploy выполняется только после успешного build job.
 
 ## Диагностика
 
