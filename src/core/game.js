@@ -16,6 +16,7 @@ import { createAudioSystem } from '../audio/audio.js';
 import { createPartBoxes } from '../rendering/block-geometry.js';
 import { createPlayerSystem, createInventorySystem, createInteractionSystem, createFishingSystem } from '../gameplay/index.js';
 import { createMobSystem, createBossSystem, createVillagerSystem, createProjectileSystem, createPearlLauncher, isTargetVisible } from '../entities/index.js';
+import { createQuestSystem } from '../systems/quests.js';
 import { createHud, createInventoryScreen, createRecipeBook, createInputSystem, createQuestJournal, createTradingScreen, createCreativeCategoryFilter } from '../ui/index.js';
 
 'use strict';
@@ -783,10 +784,7 @@ function addXP(n){
     showMsg('Уровень '+P.level+'!');sfx('pop',.9,1.4);statDirty=true;
     if(P.level>=5)unlockAch('level5');
     // hero: уровень 8 + уже был в аду
-    if(P.level>=8&&questState.hero&&questState.hero.s==='active'){
-      if(questState.hero._nether||dimension==='nether')questSetProgress('hero',2);
-      else questSetProgress('hero',1);
-    }
+    questSystem.noteLevelUp(P.level,dimension);
   }
 }
 function drinkPotion(it){
@@ -822,194 +820,33 @@ function unlockAch(id){
   sfx('pop',.9,1.5);
 }
 
-/* ================= v6: СИСТЕМА ЗАДАНИЙ ================= */
-const QUEST_STORY=['shelter','explorer','miner','traveler','warrior','hero','warden','legend'];
-const QUEST_DEF={
-  shelter:{
-    title:'Убежище', cat:'story', order:1,
-    desc:'Построй укрытие: поставь 25 блоков или переночуй на кровати.',
-    target:25, reward:[[IT.QUEST_MEDAL,1],[IT.BREAD,8],[ID.TORCH,16]], xp:15,
-    unlockNext:'explorer'
+const questSystem=createQuestSystem({
+  ID,IT,
+  getInventory:()=>inv,
+  isSurvival:()=>survival(),
+  addItem:(id,amount,dur)=>addItem(id,amount,dur),
+  addExperience:amount=>addXP(amount),
+  spawnItem:(...args)=>spawnItem(...args),
+  getPlayerPosition:()=>P,
+  showMessage:message=>showMsg(message),
+  onCompletionToast:quest=>{
+    const el=$('achToast');
+    if(el){el.textContent='📜 '+quest.title+' — награда получена';el.classList.add('on');achToastT=4.5;}
   },
-  explorer:{
-    title:'Исследователь', cat:'story', order:2,
-    desc:'Найди деревню и поговори с жителем (открой торговлю).',
-    target:1, reward:[[IT.EXPLORER_MAP,1],[IT.EMERALD,3],[IT.APPLE,6]], xp:20,
-    unlockNext:'miner'
-  },
-  miner:{
-    title:'Шахтёр', cat:'story', order:3,
-    desc:'Добудь алмаз (сломай алмазную руду или получи алмаз).',
-    target:1, reward:[[IT.IRON,12],[IT.PICK+2,1],[ID.TORCH,24]], xp:30,
-    unlockNext:'traveler'
-  },
-  traveler:{
-    title:'Путешественник', cat:'story', order:4,
-    desc:'Открой портал в Нижний мир огнивом.',
-    target:1, reward:[[IT.ANCIENT_RELIC,1],[IT.GAPPLE,2],[IT.OBSIDIAN,8]], xp:40,
-    unlockNext:'warrior'
-  },
-  warrior:{
-    title:'Воин', cat:'story', order:5,
-    desc:'Убей 20 враждебных мобов.',
-    target:20, reward:[[IT.HERO_BLADE,1],[IT.ARM_D+1,1],[IT.ARROW,32]], xp:50,
-    unlockNext:'hero'
-  },
-  hero:{
-    title:'Герой', cat:'story', order:6,
-    desc:'Достигни 8 уровня и побывай в Нижнем мире.',
-    target:2, reward:[[IT.ARM_D,1],[IT.ARM_D+3,1],[IT.GAPPLE,3],[IT.DIAMOND,5]], xp:60,
-    unlockNext:'warden'
-  },
-  warden:{
-    title:'Страж Нижнего мира', cat:'story', order:7,
-    desc:'Найди крепость в Нижнем мире и победи Стража на арене.',
-    target:1, reward:[[IT.WARDEN_TROPHY,1],[IT.WARDEN_BLADE,1],[IT.WARDEN_CORE,4],[IT.NETHERITE_SCRAP,3]], xp:120,
-    unlockNext:'legend'
-  },
-  legend:{
-    title:'Легенда', cat:'story', order:8,
-    desc:'Скрафти незеритовый слиток или добудь незеритовый лом.',
-    target:1, reward:[[IT.NETHERITE_INGOT,2],[IT.TOTEM,1],[IT.DIAMONDB,1]], xp:100,
-    unlockNext:'end_portal'
-  },
-  end_portal:{title:'Путь в Край',cat:'story',order:9,desc:'Собери рамку из 12 блоков, вставь Очи Эндера и активируй портал.',target:1,reward:[[IT.END_CRYSTAL||IT.ENDER_EYE,2],[IT.DIAMOND,4]],xp:70,unlockNext:'end_visit'},
-  end_visit:{title:'За гранью мира',cat:'story',order:10,desc:'Войди в измерение Край и исследуй центральный остров.',target:1,reward:[[IT.DRAGON_BONE||IT.BONE,3],[IT.ENDER_PEARL,8]],xp:60,unlockNext:'end_dragon'},
-  end_dragon:{title:'Последний полёт',cat:'story',order:11,desc:'Разрушь кристаллы на обсидиановых колоннах и победи Дракона Края.',target:1,reward:[[IT.DRAGON_BONE||IT.BONE,8],[IT.ELYTRA||IT.PHANTOM_MEMBRANE,1]],xp:180,unlockNext:'aether_portal'},
-  aether_portal:{title:'Врата в Эфир',cat:'story',order:12,desc:'Создай Око Эфира и активируй портал из эфирного камня.',target:1,reward:[[IT.AETHER_EYE,1],[IT.AETHER_CRYSTAL||IT.END_CRYSTAL||IT.ENDER_EYE,3]],xp:80,unlockNext:'aether_visit'},
-  aether_visit:{title:'Небесные острова',cat:'story',order:13,desc:'Доберись до парящих островов Эфира и найди храм.',target:1,reward:[[IT.AETHER_CRYSTAL||IT.END_CRYSTAL||IT.ENDER_EYE,5],[IT.SILVER_INGOT||IT.IRON,4]],xp:75,unlockNext:'aether_queen'},
-  aether_queen:{title:'Королева облаков',cat:'story',order:14,desc:'Победи Королеву Эфира в небесном храме.',target:1,reward:[[IT.AETHER_EYE,2],[IT.MYTHRIL_INGOT||IT.DIAMOND,4],[IT.AETHER_BLADE||IT.DIAMOND_SWORD,1]],xp:200,unlockNext:null},
-  /* цепочки жителей */
-  v_bread:{
-    title:'Хлеб для деревни', cat:'village', order:10,
-    desc:'Принеси жителю 12 хлеба (сдай через торговлю задания).',
-    target:12, reward:[[IT.EMERALD,4],[IT.VILLAGE_CREST,1],[IT.SEEDS,16]], xp:12,
-    unlockNext:'v_guard'
-  },
-  v_guard:{
-    title:'Защитник поселения', cat:'village', order:11,
-    desc:'Убей 8 зомби или скелетов недалеко от деревни.',
-    target:8, reward:[[IT.IRON,8],[IT.SWORD+2,1],[IT.BREAD,10]], xp:18,
-    unlockNext:'v_wool'
-  },
-  v_wool:{
-    title:'Тёплые дома', cat:'village', order:12,
-    desc:'Принеси 16 блоков любой шерсти.',
-    target:16, reward:[[IT.EMERALD,6],[IT.BED,2],[IT.GLOW,4]], xp:15,
-    unlockNext:'v_rare'
-  },
-  v_rare:{
-    title:'Редкий обмен', cat:'village', order:13,
-    desc:'Доставь 3 изумруда и 1 алмаз (сдай через торговлю задания).',
-    target:1, reward:[[IT.GAPPLE,2],[IT.DIAMOND,2],[IT.XP_BOTTLE,4]], xp:25,
-    unlockNext:null
-  }
-};
-let questState={}; // id -> {s:'locked'|'active'|'done', p:number}
+  playSound:(...args)=>sfx(...args),
+  consumeItem:(id,amount)=>consumeItem(id,amount),
+  markInventoryDirty:()=>{invDirty=true;},
+  schedule:(callback,delay)=>setTimeout(callback,delay)
+});
+const QUEST_DEF=questSystem.definitions;
+const QUEST_STORY=questSystem.story;
 let journalOpen=false;
-function defaultQuestState(){
-  const o={};
-  for(const id in QUEST_DEF){
-    const q=QUEST_DEF[id];
-    o[id]={s:(id==='shelter'||id==='v_bread')?'active':'locked',p:0};
-  }
-  return o;
-}
-function initQuests(saved){
-  questState=defaultQuestState();
-  if(saved&&saved.quests){
-    for(const id in saved.quests){
-      if(QUEST_DEF[id]&&saved.quests[id]){
-        questState[id]={s:saved.quests[id].s||'locked',p:saved.quests[id].p|0};
-      }
-    }
-  }
-  // гарантируем, что хотя бы стартовые активны, если ничего не пройдено
-  if(!Object.keys(questState).some(id=>questState[id].s==='done'||(questState[id].s==='active'&&questState[id].p>0))){
-    questState.shelter.s='active';
-    questState.v_bread.s='active';
-  }
-  // v11+: сохраняем прогресс старых миров и добавляем продолжение цепочки после легенды.
-  if(questState.legend&&questState.legend.s==='done'&&questState.end_portal&&questState.end_portal.s==='locked')questState.end_portal.s='active';
-}
-function questSnapshot(){
-  const o={};
-  for(const id in questState)o[id]={s:questState[id].s,p:questState[id].p|0};
-  return o;
-}
-function giveQuestReward(q){
-  if(!q.reward)return;
-  for(const r of q.reward){
-    const left=addItem(r[0],r[1],0);
-    if(left>0)spawnItem(P.x,P.y+1.2,P.z,r[0],left,0,0,1,0);
-  }
-  if(q.xp)addXP(q.xp);
-}
-function completeQuest(id){
-  const st=questState[id],q=QUEST_DEF[id];
-  if(!st||!q||st.s==='done')return;
-  st.s='done';st.p=q.target;
-  giveQuestReward(q);
-  showMsg('Задание выполнено: '+q.title);
-  const el=$('achToast');
-  if(el){el.textContent='📜 '+q.title+' — награда получена';el.classList.add('on');achToastT=4.5;}
-  sfx('pop',1,1.2);
-  if(q.unlockNext&&questState[q.unlockNext]&&questState[q.unlockNext].s==='locked'){
-    questState[q.unlockNext].s='active';
-    setTimeout(()=>showMsg('Новое задание: '+QUEST_DEF[q.unlockNext].title),900);
-  }
-  // hero special: need level + nether visit tracked as 2 flags via progress bits
-}
-function questProgress(id,amount){
-  if(!survival())return;
-  const st=questState[id],q=QUEST_DEF[id];
-  if(!st||!q||st.s!=='active')return;
-  const add=amount==null?1:amount;
-  st.p=Math.min(q.target,(st.p|0)+add);
-  if(st.p>=q.target)completeQuest(id);
-  else if(q.target>1){
-    // лёгкая подсказка прогресса для длинных заданий
-    if(st.p===1||st.p===Math.floor(q.target/2)||st.p===q.target-1)
-      showMsg(q.title+': '+st.p+'/'+q.target);
-  }
-}
-function questSetProgress(id,val){
-  if(!survival())return;
-  const st=questState[id],q=QUEST_DEF[id];
-  if(!st||!q||st.s!=='active')return;
-  st.p=Math.min(q.target,Math.max(st.p|0,val|0));
-  if(st.p>=q.target)completeQuest(id);
-}
-function hasItemCount(id){
-  let n=0;for(let i=0;i<36;i++)if(inv[i]&&inv[i].id===id)n+=inv[i].n;return n;
-}
-function tryTurnInVillageQuest(){
-  // вызывается из расширенной торговли
-  if(questState.v_bread&&questState.v_bread.s==='active'){
-    const n=hasItemCount(IT.BREAD);
-    if(n>=12){consumeItem(IT.BREAD,12);questSetProgress('v_bread',12);return true;}
-  }
-  if(questState.v_wool&&questState.v_wool.s==='active'){
-    let wool=0;
-    for(let i=0;i<36;i++){
-      const s=inv[i];if(s&&(s.id===ID.WOOLW||s.id===ID.WOOLR||s.id===ID.WOOLB))wool+=s.n;
-    }
-    if(wool>=16){
-      let need=16;
-      for(let i=0;i<36&&need>0;i++){
-        const s=inv[i];if(!s||!(s.id===ID.WOOLW||s.id===ID.WOOLR||s.id===ID.WOOLB))continue;
-        const t=Math.min(s.n,need);s.n-=t;need-=t;if(s.n<=0)inv[i]=null;
-      }
-      invDirty=true;questSetProgress('v_wool',16);return true;
-    }
-  }
-  if(questState.v_rare&&questState.v_rare.s==='active'){
-    if(hasItemCount(IT.EMERALD)>=3&&hasItemCount(IT.DIAMOND)>=1){
-      consumeItem(IT.EMERALD,3);consumeItem(IT.DIAMOND,1);questSetProgress('v_rare',1);return true;
-    }
-  }
-  return false;
-}
+function initQuests(saved){return questSystem.init(saved);}
+function questSnapshot(){return questSystem.snapshot();}
+function questProgress(id,amount){return questSystem.progress(id,amount);}
+function questSetProgress(id,value){return questSystem.setProgress(id,value);}
+function hasItemCount(id){return questSystem.hasItemCount(id);}
+function tryTurnInVillageQuest(){return questSystem.tryTurnInVillageQuest();}
 function renderJournal(){
   return questJournal.render();
 }
@@ -1478,12 +1315,7 @@ function switchDimension(next){
   portalTimer=0;portalCooldown=1.25;portalAwaitExit=true;
   const labels={overworld:'Обычный мир',nether:'Нижний мир',end:'Край',aether:'Эфир'};
   showMsg('Вы вошли: '+labels[next]);
-  if(next==='nether'&&questState.hero&&questState.hero.s==='active'){
-    questState.hero._nether=1;
-    if((P.level|0)>=8)questSetProgress('hero',2);else questSetProgress('hero',1);
-  }
-  if(next==='end'){questProgress('end_portal',1);questProgress('end_visit',1);}
-  if(next==='aether'){questProgress('aether_portal',1);questProgress('aether_visit',1);}
+  questSystem.noteDimensionVisit(next,P.level);
   for(const e of (dimDrops[next]||[]).slice(0,512)){
     const st=safeStack({id:e[0],n:e[1],d:e[2]});if(!st)continue;
     spawnItem(e[3],Math.max(0,Math.min(H-1,e[4])),e[5],st.id,st.n,e[6],e[8],Math.max(0,+e[10]||0),st.d);
@@ -2948,12 +2780,7 @@ function openVillagerTradeImpl(v){
   };
   const rows=(professionRows[v.job]||professionRows.farmer).slice();
   // Quest turn-in uses the same screen module, but remains an injected game action.
-  const canTurn=questState.v_bread&&questState.v_bread.s==='active'&&hasItemCount(IT.BREAD)>=12
-    ||questState.v_wool&&questState.v_wool.s==='active'
-    ||questState.v_rare&&questState.v_rare.s==='active'&&hasItemCount(IT.EMERALD)>=3&&hasItemCount(IT.DIAMOND)>=1;
-  if(canTurn||(questState.v_bread&&questState.v_bread.s==='active')||
-     (questState.v_wool&&questState.v_wool.s==='active')||
-     (questState.v_rare&&questState.v_rare.s==='active')){
+  if(questSystem.hasActiveVillageQuest()){
     rows.push({
       label:'Сдать предметы по активному заданию жителей',
       button:'Сдать задание',
@@ -3454,7 +3281,7 @@ const inputSystem=createInputSystem({
 inputSystem.attach();
 const questJournal=createQuestJournal({
   document,getElement:$,questDefinitions:QUEST_DEF,questStory:QUEST_STORY,
-  getQuestState:()=>questState,itemInfo:id=>info(id)
+  getQuestState:()=>questSystem.getState(),itemInfo:id=>info(id)
 });
 const tradingScreen=createTradingScreen({
   document,getElement:$,getState:()=>state,
@@ -4217,7 +4044,7 @@ if(window.KubomirV9&&typeof window.KubomirV9.install==='function'){
     ID:ID,IT:IT,T:T,defs:defs,items:items,RECIPES:RECIPES,item:item,shaped:shaped,
     MOBS:MOBS,MODEL:MODEL,mobs:mobs,villagers:villagers,inventory:inv,armor:armor,
     content:window.KubomirV8&&window.KubomirV8.content,
-    QUEST_DEF:QUEST_DEF,QUEST_STORY:QUEST_STORY,getQuestState:()=>questState,
+    QUEST_DEF:QUEST_DEF,QUEST_STORY:QUEST_STORY,getQuestState:()=>questSystem.getState(),
     THREE:THREE,scene:scene,SEA:SEA,H:H,chunkKey:K,
     getPlayer:()=>P,getWorld:()=>world,getDimension:()=>dimension,getSeed:()=>seed,getSpawn:()=>spawn,getMobTarget:()=>mobTarget&&mobTarget.mob,canSpawnHostiles:()=>difficulty>0,
     getHeldStack:()=>held(),getOffhandStack:()=>offArr[0],isSurvival:()=>survival(),isGameActive:()=>state==='play'||state==='pause'||state==='inv',
