@@ -7,10 +7,11 @@
 - `src/main.js` — native ESM composition root и упорядоченный bootstrap.
 - `src/content/core-registry.js` — базовые ID блоков, предметов и текстур. Числовые значения сохраняются как долговременный формат данных.
 - `src/content/catalog.js` — неизменяемые каталоги контента; `src/content/expansion/` — установка V8, миграции инвентарных ID и UI атласа.
-- `src/gameplay/` — player physics and survival, inventory/crafting/equipment, world interactions.
+- `src/gameplay/` — player physics and survival, inventory/crafting/equipment, world interactions, experience/levels, potions and achievement tracking.
 - `src/entities/` — mob roster/AI routing, boss encounters, villager lifecycle and projectile GPU-resource ownership.
 - `src/systems/adventure/` — Adventure V9: оборудование и боевые расчёты, подземелья, мировые события, исследование и сохранение состояния.
 - `src/systems/quests.js` — базовая сюжетная и деревенская прогрессия: определения заданий, загрузка/снимок состояния, цепочки наград и сдача предметов. UI журнала остаётся в `src/ui/quest-journal.js`.
+- `src/gameplay/progression.js` — опыт, уровни, применение зелий и достижения; взаимодействие с Adventure и интерфейсом идёт через callbacks.
 - `assets/styles/` — таблицы стилей интерфейса.
 - `assets/reference/` — визуальные референсы, не загружаемые игровым рантаймом.
 - `tests/regression/` — тесты поведения, интеграции, генерации и совместимости сохранений.
