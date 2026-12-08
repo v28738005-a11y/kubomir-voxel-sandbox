@@ -74,6 +74,7 @@ const requiredPaths = [
   'src/systems/adventure/events.js',
   'src/systems/adventure/exploration.js',
   'src/systems/adventure/persistence.js',
+  'src/systems/quests.js',
   'assets/styles/main.css',
   'assets/reference/dungeon-concept-sheet.png',
   'tests/regression',
