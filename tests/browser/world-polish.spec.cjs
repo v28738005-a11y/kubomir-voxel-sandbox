@@ -15,6 +15,7 @@ async function loadRuntime(page) {
       ]);
     return {
       registry:createCoreRegistry(),
+      ids:createCoreRegistry().ID,
       createFluidSystem:createFluidSystem.toString(),
       getRendererSettings:typeof getRendererSettings,
       hasInteractionFactory:typeof createInteractionSystem==='function'
@@ -78,7 +79,7 @@ test('fluid collection follows one connected pool and respects independent sourc
 });
 
 test('four bed orientations place paired blocks and breaking one half clears respawn anchor', async ({ page }) => {
-  const registry = await loadApi(page);
+  const registry = await loadRuntime(page);
   for (let direction=0;direction<4;direction++) {
     const result = await page.evaluate(async direction => {
       const [{createInteractionSystem},{createCoreRegistry}]=await Promise.all([
@@ -123,7 +124,7 @@ test('four bed orientations place paired blocks and breaking one half clears res
 });
 
 test('beds reject liquid cells and missing solid support without partial placement', async ({ page }) => {
-  const registry = await loadApi(page);
+  const registry = await loadRuntime(page);
   const blocked = await page.evaluate(async ({water}) => {
     const [{createInteractionSystem},{createCoreRegistry}]=await Promise.all([
       import(new URL('./src/gameplay/interactions.js',location.href).href),
@@ -164,6 +165,7 @@ test('beds reject liquid cells and missing solid support without partial placeme
 });
 
 test('device-aware renderer limits and WebGL configuration match the startup budget', async ({ page }) => {
+  await page.goto('/',{waitUntil:'domcontentloaded'});
   const snapshot = await page.evaluate(async () => {
     const {getRendererSettings}=await import(new URL('./src/rendering/scene.js',location.href).href);
     const memory=navigator.deviceMemory||4;

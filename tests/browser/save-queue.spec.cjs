@@ -3,10 +3,9 @@
 const { test, expect } = require('@playwright/test');
 
 test('production save queue serializes writes, skips stale snapshots and persists urgent fallback', async ({ page }) => {
-  await page.goto('/?test-api=1',{waitUntil:'domcontentloaded'});
-  await page.waitForFunction(() => !!window.KubomirTestAPI?.persistence);
+  await page.goto('/',{waitUntil:'domcontentloaded'});
   const result = await page.evaluate(async () => {
-    const api=window.KubomirTestAPI.persistence;
+    const {createPersistenceSystem}=await import(new URL('./src/core/persistence.js',location.href).href);
     const deferredReads=[],committed=[],local=new Map(),storageWrites=[];
     const fakeIdb={
       transaction(_name,mode) {
@@ -26,6 +25,11 @@ test('production save queue serializes writes, skips stale snapshots and persist
       setItem(key,value){local.set(key,String(value));storageWrites.push([key,String(value)]);}
     };
     const idbGet=key=>new Promise(resolve=>deferredReads.push({key,resolve}));
+    const api=createPersistenceSystem({
+      saveKey:'kubomir-save-v3',saveSchema:11,defs:[],items:[],stackMax:()=>64,
+      chunkHeight:192,blockCount:1024,LIQ:[],
+      getLocalStorage:()=>storage,getIndexedDB:()=>null,onStatus(){},onMessage(){}
+    });
     const initial=api.encode({v:11,seed:1,savedAt:10,mods:[]});
     api.configureAdapters({idb:fakeIdb,idbGet,localStorage:storage,saveRaw:initial});
     const older=api.encode({v:11,seed:1,savedAt:20,mods:[]});
@@ -61,22 +65,24 @@ test('production save queue serializes writes, skips stale snapshots and persist
 });
 
 test('storage initialization restores the newest valid local emergency snapshot over stale IndexedDB', async ({ page }) => {
-  await page.goto('/?test-api=1',{waitUntil:'domcontentloaded'});
-  await page.waitForFunction(() => !!window.KubomirTestAPI?.persistence);
+  await page.goto('/',{waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
-    const api=window.KubomirTestAPI.persistence;
-    const older=api.encode({v:11,seed:1,savedAt:100,mods:[]});
-    const newer=api.encode({v:11,seed:1,savedAt:200,mods:[]});
+    const {createPersistenceSystem}=await import(new URL('./src/core/persistence.js',location.href).href);
     const idbWrites=[];
     const idb={transaction(){return {objectStore(){return {put(){}};}};}};
-    const local=new Map([
-      ['kubomir-save-v3',newer],
-      ['kubomir-save-v3-bak-1',null],
-      ['kubomir-save-v3-bak-2',null],
-      ['kubomir-save-v3-bak-3',null],
-      ['kubomir-save-v3-bak',null]
-    ]);
-    const storage={getItem(key){return local.get(key)||null;},setItem(key,value){local.set(key,String(value));}};
+    const local=new Map();
+    const storage={
+      getItem(key){return local.get(key)||null;},
+      setItem(key,value){local.set(key,String(value));}
+    };
+    const api=createPersistenceSystem({
+      saveKey:'kubomir-save-v3',saveSchema:11,defs:[],items:[],stackMax:()=>64,
+      chunkHeight:192,blockCount:1024,LIQ:[],
+      getLocalStorage:()=>storage,getIndexedDB:()=>null,onStatus(){},onMessage(){}
+    });
+    const older=api.encode({v:11,seed:1,savedAt:100,mods:[]});
+    const newer=api.encode({v:11,seed:1,savedAt:200,mods:[]});
+    local.set('kubomir-save-v3',newer);
     api.configureAdapters({
       idb, idbOpen:()=>idb,
       idbGet:async key=>key==='kubomir-save-v3'?older:null,

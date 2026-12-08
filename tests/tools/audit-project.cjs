@@ -24,6 +24,7 @@ const requiredPaths = [
   'src/main.js',
   'src/core/state.js',
   'src/core/extension-api.js',
+  'src/core/persistence.js',
   'src/core/game.js',
   'src/world/index.js',
   'src/world/noise.js',
@@ -77,6 +78,19 @@ const requiredPaths = [
   '.github/workflows/ci.yml',
   '.github/workflows/pages.yml'
 ];
+const temporaryFacadeSearchPaths = [
+  'src/core/game.js',
+  'tests/tools/capture-world-baseline.cjs',
+  ...fs.readdirSync(path.join(root,'tests/browser'))
+    .filter(name=>name.endsWith('.spec.cjs'))
+    .map(name=>path.join('tests/browser',name))
+];
+const temporaryFacadeReferences = temporaryFacadeSearchPaths.filter(relativePath=>{
+  const source=fs.readFileSync(path.join(root,relativePath),'utf8');
+  return source.includes('KubomirTestAPI')||source.includes('test-api=1');
+});
+const temporaryTestFacadeRemoved = temporaryFacadeReferences.length===0;
+
 const missingRequiredPaths = requiredPaths.filter((relativePath) => {
   return !fs.existsSync(path.join(root, relativePath));
 });
@@ -262,6 +276,8 @@ const report = {
   relativeImportsChecked,
   brokenImports,
   regressionSourceScrapingGuard,
+  temporaryTestFacadeRemoved,
+  temporaryFacadeReferences,
   audit: 'organized-source-tree',
   entry: 'index.html',
   localReferences,
@@ -292,6 +308,7 @@ assert.deepEqual(brokenImports, [], 'All relative ESM, dynamic import and Common
 assert.equal(versionConsistentWithPackage, true, 'package.json and release metadata must share the same version');
 assert.equal(saveSchemaConsistent, true, 'core state and runtime must both preserve save schema 11');
 assert.equal(regressionSourceScrapingGuard.ok, true, 'Regression tests must not inspect src/core/game.js');
+assert.equal(temporaryTestFacadeRemoved,true,'The temporary KubomirTestAPI facade and test-api query mode must be absent');
 assert.equal(correctScriptOrder, true, 'Only the native ESM main entrypoint may be referenced locally from HTML');
 assert.equal(correctModuleEntry, true, 'The single local entrypoint must use type=module');
 assert.equal(threeRemainsClassic, true, 'Three.js 0.160.0 must remain a classic CDN script before the ESM entrypoint');
@@ -319,6 +336,7 @@ console.log('Project structure audit passed:', {
   relativeImportsChecked,
   brokenImports: brokenImports.length,
   regressionSourceScrapingGuard: regressionSourceScrapingGuard.ok,
+  temporaryTestFacadeRemoved,
   expectedPaths: requiredPaths.length,
   markdownFiles: markdownFiles.length,
   markdownLinks: brokenMarkdownLinks.length,

@@ -142,18 +142,21 @@ test('all registered block and item icons render visible pixels', async ({ page 
 });
 
 test('creative catalogue filters expose stations, potions, enchantments and decor', async ({ page }) => {
-  const registry = await loadRegistry(page);
-  const visible = await page.evaluate(data => {
+  const registry=await loadRegistry(page);
+  const visible=await page.evaluate(async () => {
+    const {createCreativeCategoryFilter}=await import(new URL('./src/ui/catalog-filter.js',location.href).href);
     const content=window.KubomirV8.content;
-    const match=(id,isBlock,tab)=>data.categoryMatches(id,isBlock,tab);
+    const {items,blocks}=window.KubomirCoreState.registries;
+    const filter=createCreativeCategoryFilter({items,defs:blocks,getInfo:id=>blocks[id]||items[id]});
+    const match=(id,isBlock,tab)=>filter(id,isBlock,tab);
     return {
       stations:content.stations.every(id=>match(id,false,'stations')),
       potions:content.potionCatalog.every(item=>match(item.itemId,false,'potions')),
       enchantments:content.enchantments.every(item=>match(item.itemId,false,'enchantments')),
       decor:content.decor.every(id=>match(id,false,'decor')),
-      all:data.itemDefs.every(item=>match(item.id,false,'all'))
+      all:Object.keys(items).every(id=>match(Number(id),false,'all'))
     };
-  },registry);
+  });
   expect(visible.stations).toBe(true);
   expect(visible.potions).toBe(true);
   expect(visible.enchantments).toBe(true);

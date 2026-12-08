@@ -7,6 +7,7 @@ const root = path.resolve(__dirname, '..');
 const checks = [
   ['syntax: state context', '--check', 'src/core/state.js'],
   ['syntax: extension API', '--check', 'src/core/extension-api.js'],
+  ['syntax: persistence system', '--check', 'src/core/persistence.js'],
   ['syntax: ESM entrypoint', '--check', 'src/main.js'],
   ['syntax: core registry', '--check', 'src/content/core-registry.js'],
   ['syntax: content catalogue', '--check', 'src/content/catalog.js'],

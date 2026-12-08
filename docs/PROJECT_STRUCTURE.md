@@ -3,7 +3,7 @@
 ## Назначение каталогов
 
 - `src/world/` — seed-шум, генерация четырёх измерений, детерминированные структуры, chunk storage и жидкости; без зависимости от Three.js.
-- `src/core/` — состояние, совместимый API ядра и игровой координатор.
+- `src/core/` — состояние, совместимый API ядра, persistence queue (CRC32/backup/IndexedDB), и игровой координатор.
 - `src/main.js` — native ESM composition root и упорядоченный bootstrap.
 - `src/content/core-registry.js` — базовые ID блоков, предметов и текстур. Числовые значения сохраняются как долговременный формат данных.
 - `src/content/catalog.js` — неизменяемые каталоги контента; `src/content/expansion/` — установка V8, миграции инвентарных ID и UI атласа.
@@ -25,7 +25,7 @@
 3. После контента импортируется `systems/adventure/index.js`; он сохраняет прежний контракт `KubomirV9.install(api)` и подключает feature-модули оборудования, подземелий, событий, исследования и сохранений.
 4. Только затем импортируется `core/game.js`; его адаптеры устанавливают V8/V9, а экспорт `startGame()` запускает загрузку сохранения и игровой цикл.
 
-Все локальные файлы загружаются как native ES modules без сборщика. Порядок импортов проверяется browser smoke-тестом и `tests/tools/audit-project.cjs`. Node-инструменты и regression scripts используют расширение `.cjs` и остаются CommonJS.
+Все локальные файлы загружаются как native ES modules без сборщика. Порядок импортов проверяется browser smoke-тестом и `tests/tools/audit-project.cjs`. В runtime доступны только read-only диагностические снимки `KubomirCoreState`, `KubomirBootstrapAudit` и `KubomirStartupAudit`; временный `KubomirTestAPI` удалён. Node-инструменты и regression scripts используют расширение `.cjs` и остаются CommonJS.
 
 ## Рендеринг и звук
 

@@ -3,7 +3,7 @@
 const { test, expect } = require('@playwright/test');
 
 test('entity modules expose explicit mob, boss, villager and projectile factories', async ({ page }) => {
-  await page.goto('/?test-api=1', { waitUntil: 'domcontentloaded' });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(async () => {
     const [mobs, bosses, villagers, projectiles] = await Promise.all([
       import(new URL('./src/entities/mobs.js', location.href).href),
@@ -27,7 +27,7 @@ test('entity modules expose explicit mob, boss, villager and projectile factorie
 });
 
 test('projectile cleanup removes its mesh and disposes every owned geometry/material', async ({ page }) => {
-  await page.goto('/?test-api=1', { waitUntil: 'domcontentloaded' });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(async () => {
     const { createProjectileSystem } = await import(new URL('./src/entities/projectiles.js', location.href).href);
     let removed = 0, geometries = 0, materials = 0;
@@ -49,7 +49,7 @@ test('projectile cleanup removes its mesh and disposes every owned geometry/mate
 });
 
 test('boss system schedules one encounter per uncompleted site and respects dimension gates', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const report=await page.evaluate(async () => {
     const {createBossSystem}=await import(new URL('./src/entities/bosses.js',location.href).href);
     const mobs=[];
@@ -75,10 +75,10 @@ test('boss system schedules one encounter per uncompleted site and respects dime
   expect(report.snapshot).toEqual({dimension:'overworld',active:0,types:[]});
 });
 
-test('registered mob and boss types remain available in all world runtimes', async ({ page }) => {
-  await page.goto('/?test-api=1', { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => !!window.KubomirTestAPI?.entities);
-  const report = await page.evaluate(() => window.KubomirTestAPI.entities.snapshot());
+test('runtime read-only entity catalog retains End and Aether boss registrations and rigs', async ({ page }) => {
+  await page.goto('/', {waitUntil:'domcontentloaded'});
+  await page.waitForFunction(() => window.KubomirStartupAudit?.snapshot?.().ready === true);
+  const report=await page.evaluate(()=>window.KubomirStartupAudit.snapshot().entityCatalog);
   expect(report.mobs).toContain('enderman');
   expect(report.mobs).toContain('end_dragon');
   expect(report.mobs).toContain('aether_queen');
@@ -90,7 +90,7 @@ test('registered mob and boss types remain available in all world runtimes', asy
 
 
 test('mob, boss and villager factories route spawn, update, trade and removal through injected services', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const [mobModule,bossModule,villagerModule]=await Promise.all([
       import(new URL('./src/entities/mobs.js',location.href).href),
@@ -140,7 +140,7 @@ test('mob, boss and villager factories route spawn, update, trade and removal th
 
 
 test('projectile factory advances arrows, resolves pearl landings and cleans expired meshes', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const {createProjectileSystem}=await import(new URL('./src/entities/projectiles.js',location.href).href);
     const arrows=[];
@@ -192,7 +192,7 @@ test('projectile factory advances arrows, resolves pearl landings and cleans exp
 });
 
 test('projectile factory owns TNT fuse, gravity, visual updates and explosion cleanup', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const {createProjectileSystem}=await import(new URL('./src/entities/projectiles.js',location.href).href);
     const arrows=[],tnts=[];
@@ -234,7 +234,7 @@ test('projectile factory owns TNT fuse, gravity, visual updates and explosion cl
 });
 
 test('projectile disposeAll clears tracked arrows and TNT together', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const {createProjectileSystem}=await import(new URL('./src/entities/projectiles.js',location.href).href);
     const removed=[];

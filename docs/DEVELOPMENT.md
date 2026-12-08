@@ -19,6 +19,7 @@ python3 -m http.server 8000
 `src/main.js` — composition root. Он создаёт общее состояние, последовательно устанавливает Content V8 и Adventure V9, после чего импортирует core runtime.
 
 - `src/core/` — runtime composition, save/load orchestration, frame loop и совместимые публичные адаптеры.
+- `src/core/persistence.js` — проверка v11 payload/CRC32, резервные копии, IndexedDB и сериализованная очередь сохранений.
 - `src/content/` — числовые ID, каталоги и V8 installers/migrations.
 - `src/systems/adventure/` — Adventure V9: equipment, dungeon, event, exploration и persistence правила.
 - `src/world/` — noise, deterministic chunk generation, structures, chunk storage и fluids. Модули мира не должны зависеть от Three.js или UI.
@@ -76,6 +77,6 @@ GitHub Pages workflow `.github/workflows/pages.yml` запускает тот ж
 
 ## Диагностика
 
-`window.KubomirStartupAudit.snapshot()` используется smoke-тестом и сообщает готовность, число spawn chunks, наличие центрального mesh и состояние WebGL context. Это read-only runtime diagnostic; он не должен предоставлять изменяющие игровой мир test helpers.
+`window.KubomirStartupAudit.snapshot()` используется smoke-тестом и сообщает готовность, число spawn chunks, наличие центрального mesh, состояние WebGL context и read-only каталог зарегистрированных mobs/bosses/models. `KubomirCoreState` и `KubomirBootstrapAudit` также остаются read-only диагностическими поверхностями. Временный `KubomirTestAPI` и `test-api=1` режим удалены; browser tests импортируют feature factories напрямую и создают изолированные fixtures.
 
 `tests/regression/test-no-source-scraping.cjs` запрещает regression tests читать или извлекать код из `src/core/game.js`. Тесты должны проверять наблюдаемое поведение или импортировать feature modules напрямую.

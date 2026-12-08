@@ -3,7 +3,7 @@
 const { test, expect } = require('@playwright/test');
 
 test('gameplay modules expose player, inventory and interaction factories', async ({ page }) => {
-  await page.goto('/?test-api=1', { waitUntil: 'domcontentloaded' });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(async () => {
     const [player, inventory, interactions] = await Promise.all([
       import(new URL('./src/gameplay/player.js', location.href).href),
@@ -21,7 +21,7 @@ test('gameplay modules expose player, inventory and interaction factories', asyn
 });
 
 test('player system preserves jump buffering, coyote time and axis collision response', async ({ page }) => {
-  await page.goto('/?test-api=1', { waitUntil: 'domcontentloaded' });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(async () => {
     const { createPlayerSystem } = await import(new URL('./src/gameplay/player.js', location.href).href);
     const player = {x:0,y:0,z:0,vx:10,vy:0,vz:0,ground:true};
@@ -54,7 +54,7 @@ test('player system preserves jump buffering, coyote time and axis collision res
 });
 
 test('inventory factory stacks, consumes and crafts while preserving stack limits', async ({ page }) => {
-  await page.goto('/?test-api=1', { waitUntil: 'domcontentloaded' });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(async () => {
     const { createInventorySystem } = await import(new URL('./src/gameplay/inventory.js', location.href).href);
     const slots = new Array(4).fill(null);
@@ -92,29 +92,23 @@ test('inventory factory stacks, consumes and crafts while preserving stack limit
   expect(result.remainingNine).toBe(0);
 });
 
-test('live bed orientation and fluid-pool interaction contracts remain callable through the game adapter', async ({ page }) => {
-  await page.goto('/?test-api=1', { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => !!window.KubomirTestAPI?.beds && !!window.KubomirTestAPI?.fluids);
-  const report = await page.evaluate(() => {
-    const registry = window.KubomirTestAPI.registries.snapshot();
-    const beds = [0,1,2,3].map(direction => window.KubomirTestAPI.beds.place({direction}));
-    const pool = window.KubomirTestAPI.fluids.collectPool({
-      x:0,y:10,z:0,liquid:registry.ids.WATER,
-      blocks:[[0,10,0,registry.ids.WATER],[1,10,0,registry.ids.WATER]]
-    });
-    return {beds:beds.map(bed=>({placed:bed.placed,spawnCleared:bed.spawnCleared})),pool};
+test('gameplay interaction and fluid feature factories are available as direct ESM modules', async ({ page }) => {
+  await page.goto('/',{waitUntil:'domcontentloaded'});
+  const result=await page.evaluate(async () => {
+    const [fluid,interactions]=await Promise.all([
+      import(new URL('./src/world/fluids.js',location.href).href),
+      import(new URL('./src/gameplay/interactions.js',location.href).href)
+    ]);
+    return {
+      createFluidSystem:typeof fluid.createFluidSystem,
+      createInteractionSystem:typeof interactions.createInteractionSystem
+    };
   });
-  expect(report.beds).toHaveLength(4);
-  for (const bed of report.beds) {
-    expect(bed.placed).toBe(true);
-    expect(bed.spawnCleared).toBe(true);
-  }
-  expect(report.pool.cells.length).toBeGreaterThan(0);
+  expect(result).toEqual({createFluidSystem:'function',createInteractionSystem:'function'});
 });
 
-
 test('interaction factory places and removes a two-block bed in all four orientations', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const results = await page.evaluate(async () => {
     const {createInteractionSystem} = await import(new URL('./src/gameplay/interactions.js',location.href).href);
     const directions=[[0,-1],[1,0],[0,1],[-1,0]];
@@ -158,7 +152,7 @@ test('interaction factory places and removes a two-block bed in all four orienta
 });
 
 test('bucket interaction collects a connected pool and returns the bucket after placement', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const {createInteractionSystem}=await import(new URL('./src/gameplay/interactions.js',location.href).href);
     const blocks=new Map(),flows=new Map([['1,4,2',{b:4}]]);
@@ -200,7 +194,7 @@ test('bucket interaction collects a connected pool and returns the bucket after 
 
 
 test('player system applies incoming damage, shield and armor mitigation, knockback and invulnerability', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const {createPlayerSystem}=await import(new URL('./src/gameplay/player.js',location.href).href);
     const player={x:0,y:0,z:0,vx:0,vy:0,vz:0,ground:true,hp:20,invuln:0,food:20,sat:5,exh:0};
@@ -235,7 +229,7 @@ test('player system applies incoming damage, shield and armor mitigation, knockb
 });
 
 test('player system consumes food, restores hunger/health and ticks regeneration and air', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const {createPlayerSystem}=await import(new URL('./src/gameplay/player.js',location.href).href);
     const player={x:0,y:0,z:0,vx:0,vy:0,vz:0,ground:true,hp:10,invuln:.5,food:8,sat:2,exh:0,air:10,drown:0,regen:3.4};
@@ -273,7 +267,7 @@ test('player system consumes food, restores hunger/health and ticks regeneration
 
 
 test('player factory restores the respawn vitals and clears motion without resetting progression', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const {createPlayerSystem}=await import(new URL('./src/gameplay/player.js',location.href).href);
     const player={
@@ -301,7 +295,7 @@ test('player factory restores the respawn vitals and clears motion without reset
 });
 
 test('inventory consumeItem retains the legacy partial-decrement contract when the requested amount is unavailable', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const {createInventorySystem}=await import(new URL('./src/gameplay/inventory.js',location.href).href);
     const slots=[{id:77,n:1,d:0},null];

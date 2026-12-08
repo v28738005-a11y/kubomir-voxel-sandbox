@@ -74,3 +74,15 @@ export function createMobSystem(context = {}) {
     })
   };
 }
+
+/* Camera-cone and line-of-sight primitive shared by gaze-based entity behavior. */
+export function isTargetVisible({origin,direction,target,raycast=()=>null,maxDistance=Infinity,dotThreshold=.992,occlusionMargin=.6}={}) {
+  if(!origin||!direction||!target)return false;
+  const dx=target.x-origin.x,dy=target.y-origin.y,dz=target.z-origin.z;
+  const distance=Math.hypot(dx,dy,dz);
+  if(!Number.isFinite(distance)||distance<1e-9||distance>maxDistance)return false;
+  const dot=(dx/distance)*direction.x+(dy/distance)*direction.y+(dz/distance)*direction.z;
+  if(dot<dotThreshold)return false;
+  const hit=raycast(origin.x,origin.y,origin.z,dx/distance,dy/distance,dz/distance,Math.max(.1,distance-.35));
+  return !hit||hit.t>=distance-occlusionMargin;
+}

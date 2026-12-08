@@ -236,3 +236,48 @@ export function createProjectileSystem(context = {}) {
     diagnostics:() => ({owned:owned.size,arrows:arrows.length,tnts:tnts.length})
   };
 }
+
+/* Ender-pearl launch transaction: item use, projectile creation and cooldown. */
+export function createPearlLauncher(context = {}) {
+  const {
+    getHeld=()=>null,
+    getCooldown=()=>0,
+    setCooldown=()=>{},
+    getAim=()=>null,
+    createMesh=()=>null,
+    trackProjectile=()=>{},
+    isSurvival=()=>true,
+    consumeHeld=()=>{},
+    onMessage=()=>{},
+    onSound=()=>{},
+    onSwing=()=>{},
+    speed=15,
+    cooldownSeconds=1
+  } = context;
+
+  function launch() {
+    const stack=getHeld();
+    if(!stack||stack.id===undefined)return false;
+    if(getCooldown()>0){onMessage('Жемчуг ещё не готов');return false;}
+    const aim=getAim();
+    if(!aim||!aim.origin)return false;
+    const cp=Math.cos(aim.pitch||0);
+    const dx=-Math.sin(aim.yaw||0)*cp,dy=Math.sin(aim.pitch||0),dz=-Math.cos(aim.yaw||0)*cp;
+    const origin=aim.origin;
+    const x=origin.x+dx*.45,y=origin.y+dy*.45,z=origin.z+dz*.45;
+    const mesh=createMesh();
+    if(!mesh)return false;
+    if(typeof mesh.position?.set==='function')mesh.position.set(x,y,z);
+    trackProjectile({
+      m:mesh,x,y,z,vx:dx*speed,vy:dy*speed+1.1,vz:dz*speed,
+      age:0,stuck:0,own:true,enderPearl:true
+    });
+    if(isSurvival())consumeHeld(1);
+    setCooldown(cooldownSeconds);
+    onSound('glass',.8,1.35);
+    onSwing();
+    return true;
+  }
+
+  return {launch};
+}

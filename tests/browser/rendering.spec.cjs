@@ -3,7 +3,7 @@
 const { test, expect } = require('@playwright/test');
 
 test('rendering and audio feature modules expose explicit factory boundaries', async ({ page }) => {
-  await page.goto('/?test-api=1', { waitUntil: 'domcontentloaded' });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(async () => {
     const [atlas, icons, scene, hand, audio] = await Promise.all([
       import(new URL('./src/rendering/atlas.js', location.href).href),
@@ -31,7 +31,7 @@ test('rendering and audio feature modules expose explicit factory boundaries', a
 });
 
 test('renderer settings preserve the existing WebGL and device-aware pixel-ratio policy', async ({ page }) => {
-  await page.goto('/?test-api=1', { waitUntil: 'domcontentloaded' });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const settings = await page.evaluate(async () => {
     const scene = await import(new URL('./src/rendering/scene.js', location.href).href);
     return [1, 4, 8].map(deviceMemory => scene.getRendererSettings({
@@ -54,14 +54,20 @@ test('renderer settings preserve the existing WebGL and device-aware pixel-ratio
 });
 
 test('atlas and icon factories preserve 32x32 tile layout, transparent pixels and item-to-block aliases', async ({ page }) => {
-  await page.goto('/?test-api=1', { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => typeof window.KubomirTestAPI?.registries?.snapshot === 'function');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => !!window.KubomirCoreState?.registries?.items);
   const report = await page.evaluate(async () => {
     const [atlasModule, iconsModule] = await Promise.all([
       import(new URL('./src/rendering/atlas.js', location.href).href),
       import(new URL('./src/rendering/icons.js', location.href).href)
     ]);
-    const registry = window.KubomirTestAPI.registries.snapshot();
+    const source=window.KubomirCoreState.registries;
+    const registry={
+      blocks:Object.keys(source.blocks||{}).filter(key=>source.blocks[key]).map(key=>({id:Number(key)})),
+      itemDefs:Object.keys(source.items||{}).filter(key=>source.items[key]).map(key=>({
+        id:Number(key),placeBlock:source.items[key].placeBlock
+      }))
+    };
     const dimensions = atlasModule.getAtlasDimensions();
     const aliases = registry.itemDefs
       .filter(item => Number.isInteger(item.placeBlock))
@@ -80,7 +86,7 @@ test('atlas and icon factories preserve 32x32 tile layout, transparent pixels an
 });
 
 test('audio factory is idempotent and disposes its graph and loop timer on stop', async ({ page }) => {
-  await page.goto('/?test-api=1', { waitUntil: 'domcontentloaded' });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(async () => {
     const { createAudioSystem } = await import(new URL('./src/audio/audio.js', location.href).href);
     let contextCount = 0;
@@ -133,7 +139,7 @@ test('audio factory is idempotent and disposes its graph and loop timer on stop'
 
 
 test('renderer factory configures WebGL once, owns scene groups and resizes all cameras', async ({ page }) => {
-  await page.goto('/?test-api=1', { waitUntil: 'domcontentloaded' });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(async () => {
     const { createRenderer } = await import(new URL('./src/rendering/scene.js', location.href).href);
     const received = {};
@@ -210,7 +216,7 @@ test('renderer factory configures WebGL once, owns scene groups and resizes all 
 });
 
 test('WebGL context lost/restored events are handled without disabling the game loop', async ({ page }) => {
-  await page.goto('/?test-api=1', { waitUntil: 'domcontentloaded' });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.KubomirStartupAudit?.snapshot().ready === true);
   const state = await page.evaluate(() => {
     const canvas=document.getElementById('c');
@@ -232,7 +238,7 @@ test('WebGL context lost/restored events are handled without disabling the game 
 
 
 test('chunk mesher tracks rendered chunks and renderer disposal clears them without world access', async ({ page }) => {
-  await page.goto('/?test-api=1', { waitUntil: 'domcontentloaded' });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(async () => {
     const { createChunkMesher } = await import(new URL('./src/rendering/scene.js', location.href).href);
     const mesher = createChunkMesher({

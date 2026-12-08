@@ -533,11 +533,11 @@ git commit -m "refactor: split UI and slim game coordinator"
 Run: `node tests/tools/audit-project.cjs`  
 Expected: FAIL on stale structure map and missing module path checks.
 
-- [ ] **Step 3: Update README and PROJECT_STRUCTURE.** Document native ESM bootstrap, module ownership, test commands, no-build local server, Three.js CDN requirement, and how to add a new gameplay/content system.
-- [ ] **Step 4: Add one contributor guide.** Document dependency boundaries, save/ID compatibility policy, golden fixture update policy, testing process, and how CI/smoke tests run.
-- [ ] **Step 5: Update the audit tool.** Validate local HTML references, every static import target, required directory layout, markdown links, version/schema alignment and no regression tests that read/extract `game.js` as text. Remove obsolete expectations for the three classic script paths.
-- [ ] **Step 6: Update GitHub Pages workflow.** Use Node 20, `npm ci`, install Playwright Chromium with dependencies, run `npm run test:all`, then upload the static root. Keep the existing deploy environment and Pages concurrency controls.
-- [ ] **Step 7: Remove temporary test hooks.** Replace remaining generation tests with direct imports/exports from final world modules, then remove `KubomirTestAPI` from production runtime. Keep `KubomirStartupAudit.snapshot()` only if documented and useful as supported diagnostics.
+- [x] **Step 3: Update README and PROJECT_STRUCTURE.** Document native ESM bootstrap, module ownership, test commands, no-build local server, Three.js CDN requirement, and how to add a new gameplay/content system.
+- [x] **Step 4: Add one contributor guide.** Document dependency boundaries, save/ID compatibility policy, golden fixture update policy, testing process, and how CI/smoke tests run.
+- [x] **Step 5: Update the audit tool.** Validate local HTML references, every static import target, required directory layout, markdown links, version/schema alignment and no regression tests that read/extract `game.js` as text. Remove obsolete expectations for the three classic script paths.
+- [x] **Step 6: Update GitHub Pages workflow.** Use Node 20, `npm ci`, install Playwright Chromium with dependencies, run `npm run test:all`, then upload the static root. Keep the existing deploy environment and Pages concurrency controls.
+- [x] **Step 7: Remove temporary test hooks.** Replace remaining generation tests with direct imports/exports from final world modules, then remove `KubomirTestAPI` from production runtime. Keep `KubomirStartupAudit.snapshot()` only if documented and useful as supported diagnostics.
 - [ ] **Step 8: Run all final checks.**
 
 Run: `npm run test:all && node tests/tools/audit-project.cjs`  

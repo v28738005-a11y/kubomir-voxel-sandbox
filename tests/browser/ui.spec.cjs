@@ -3,7 +3,7 @@
 const { test, expect } = require('@playwright/test');
 
 test('UI modules expose the HUD, inventory-screen, recipe-book and input factories', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const [hud,inventory,book,input]=await Promise.all([
       import(new URL('./src/ui/hud.js',location.href).href),
@@ -22,7 +22,7 @@ test('UI modules expose the HUD, inventory-screen, recipe-book and input factori
 });
 
 test('HUD preserves hotbar slot semantics, selected-item message, stats, effects and fishing hints', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const {createHud}=await import(new URL('./src/ui/hud.js',location.href).href);
     document.body.insertAdjacentHTML('beforeend',`
@@ -87,7 +87,7 @@ test('HUD preserves hotbar slot semantics, selected-item message, stats, effects
 });
 
 test('recipe-book builds craft and smelting sections and filters recipe rows by Russian text', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const {createRecipeBook}=await import(new URL('./src/ui/recipe-book.js',location.href).href);
     document.body.insertAdjacentHTML('beforeend',`
@@ -129,7 +129,7 @@ test('recipe-book builds craft and smelting sections and filters recipe rows by 
 
 
 test('inventory screen preserves right-click half splits and shift-click stack merging', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const {createInventoryScreen}=await import(new URL('./src/ui/inventory-screen.js',location.href).href);
     const slots=new Array(36).fill(null);
@@ -172,7 +172,7 @@ test('inventory screen preserves right-click half splits and shift-click stack m
 });
 
 test('input system maps gamepad axes, jump, attack, use and Start pause transitions', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const {createInputSystem}=await import(new URL('./src/ui/input.js',location.href).href);
     const canvas=document.createElement('canvas');
@@ -225,7 +225,7 @@ test('input system maps gamepad axes, jump, attack, use and Start pause transiti
 });
 
 test('input system binds touch buttons, joystick movement and touch-look pointer lifecycle', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const {createInputSystem}=await import(new URL('./src/ui/input.js',location.href).href);
     document.body.insertAdjacentHTML('beforeend',`
@@ -305,7 +305,7 @@ test('input system binds touch buttons, joystick movement and touch-look pointer
 
 
 test('inventory screen opens, renders 36 storage cells and returns cursor/craft-grid items on close', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const {createInventoryScreen}=await import(new URL('./src/ui/inventory-screen.js',location.href).href);
     document.body.insertAdjacentHTML('beforeend',`
@@ -380,7 +380,7 @@ test('inventory screen opens, renders 36 storage cells and returns cursor/craft-
 });
 
 test('input system routes keyboard, hotbar wheel and modal Escape bindings, and detaches cleanly', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const {createInputSystem}=await import(new URL('./src/ui/input.js',location.href).href);
     const canvas=document.createElement('canvas');canvas.id='testCanvas';document.body.appendChild(canvas);
@@ -422,7 +422,7 @@ test('input system routes keyboard, hotbar wheel and modal Escape bindings, and 
 
 
 test('input system handles pointer-lock acquire, loss and error fallback without leaking listeners', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const {createInputSystem}=await import(new URL('./src/ui/input.js',location.href).href);
     const canvas=document.createElement('canvas');
@@ -467,7 +467,7 @@ test('input system handles pointer-lock acquire, loss and error fallback without
 });
 
 test('keyboard bindings route journal, drop, offhand, creative flight, hotbar and debug actions', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const {createInputSystem}=await import(new URL('./src/ui/input.js',location.href).href);
     const keys={},move={x:0,y:0},player={yaw:0,pitch:0,fly:false};
@@ -515,7 +515,7 @@ test('keyboard bindings route journal, drop, offhand, creative flight, hotbar an
 });
 
 test('HUD and inventory patch update existing DOM slot nodes instead of replacing them', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const [{createHud},{createInventoryScreen}]=await Promise.all([
       import(new URL('./src/ui/hud.js',location.href).href),
@@ -578,7 +578,7 @@ test('HUD and inventory patch update existing DOM slot nodes instead of replacin
 
 
 test('quest journal factory renders story status, locked descriptions, rewards and progress summary', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const {createQuestJournal}=await import(new URL('./src/ui/quest-journal.js',location.href).href);
     document.body.innerHTML += '<div id="questList"></div><div id="journalHint"></div>';
@@ -619,7 +619,7 @@ test('quest journal factory renders story status, locked descriptions, rewards a
 });
 
 test('trading screen factory owns standard exchange checks and custom trade actions', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const {createTradingScreen}=await import(new URL('./src/ui/trading-screen.js',location.href).href);
     document.body.innerHTML += '<div id="tradeList"></div>';

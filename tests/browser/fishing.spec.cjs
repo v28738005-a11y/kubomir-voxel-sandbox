@@ -3,7 +3,7 @@
 const { test, expect } = require('@playwright/test');
 
 test('fishing factory casts into water, advances to a bite, reels loot and disposes visuals', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const {createFishingSystem}=await import(new URL('./src/gameplay/fishing.js',location.href).href);
     let state=null,inventory=[],xp=0,worn=0,unlocked=[],sounds=[],messages=[],particleCount=0,twangs=0;
@@ -94,7 +94,7 @@ test('fishing factory casts into water, advances to a bite, reels loot and dispo
 });
 
 test('fishing factory rejects dry casts and cancels when the rod leaves the selected hand', async ({ page }) => {
-  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  await page.goto('/', {waitUntil:'domcontentloaded'});
   const result=await page.evaluate(async () => {
     const {createFishingSystem}=await import(new URL('./src/gameplay/fishing.js',location.href).href);
     let state=null,rod={id:99},message='';

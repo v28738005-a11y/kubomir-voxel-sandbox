@@ -1,6 +1,7 @@
 
 import { getCoreState } from './state.js';
 import { getExtensionApi } from './extension-api.js';
+import { createPersistenceSystem } from './persistence.js';
 import { createCoreRegistry } from '../content/core-registry.js';
 import { hash2 } from '../world/noise.js';
 import { chunkKey as K } from '../world/chunks.js';
@@ -14,7 +15,7 @@ import {
 import { createAudioSystem } from '../audio/audio.js';
 import { createPartBoxes } from '../rendering/block-geometry.js';
 import { createPlayerSystem, createInventorySystem, createInteractionSystem, createFishingSystem } from '../gameplay/index.js';
-import { createMobSystem, createBossSystem, createVillagerSystem, createProjectileSystem } from '../entities/index.js';
+import { createMobSystem, createBossSystem, createVillagerSystem, createProjectileSystem, createPearlLauncher, isTargetVisible } from '../entities/index.js';
 import { createHud, createInventoryScreen, createRecipeBook, createInputSystem, createQuestJournal, createTradingScreen, createCreativeCategoryFilter } from '../ui/index.js';
 
 'use strict';
@@ -405,25 +406,6 @@ BNAME[23]='Центральный остров Края';BNAME[24]='Внешни
 
 // The render-mode scope is nested below this adapter; share only the snapshot factory across it.
 let worldRuntime = null;
-
-// Test-only interface for immutable world-generation baselines. This is absent
-// from ordinary game sessions and always creates an isolated World instance.
-if (typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('test-api') === '1') {
-  window.KubomirTestAPI = {
-    generateChunkSnapshot(seed, dimension, cx, cz) {
-      return worldRuntime.generateChunkSnapshot(seed, dimension, cx, cz);
-    },
-    worldMethodDescriptors() {
-      if (!worldRuntime) return null;
-      return ['genChunk','get','loaded','mark','setBlock','raycast','villagePlan','minePlan','paintStructures']
-        .map(name => {
-          const descriptor = Object.getOwnPropertyDescriptor(worldRuntime.World.prototype, name);
-          return { name, exists: !!descriptor, enumerable: descriptor ? descriptor.enumerable : null };
-        });
-    }
-  };
-}
 
 /* ---------- меш чанка ---------- */
 /* Chunk meshing and geometry primitives are provided by rendering/scene.js. */
@@ -1520,13 +1502,7 @@ function reelFishingRod(){return fishingSystem.reel();}
 function toggleFishingRod(){return fishingSystem.toggle();}
 function updateFishing(dt){return fishingSystem.update(dt);}
 function throwEnderPearl(){
-  const s=held();if(!s||s.id!==IT.ENDER_PEARL)return false;
-  if(pearlCooldown>0){showMsg('Жемчуг ещё не готов');return false;}
-  const cp=Math.cos(P.pitch),dx=-Math.sin(P.yaw)*cp,dy=Math.sin(P.pitch),dz=-Math.cos(P.yaw)*cp;
-  const sx=camera.position.x+dx*.45,sy=camera.position.y+dy*.45,sz=camera.position.z+dz*.45;
-  const mesh=new THREE.Mesh(new THREE.SphereGeometry(.17,10,8),new THREE.MeshBasicMaterial({color:0x39c7a0}));scene.add(mesh);
-  trackProjectile({m:mesh,x:sx,y:sy,z:sz,vx:dx*15,vy:dy*15+1.1,vz:dz*15,age:0,stuck:0,own:true,enderPearl:true});
-  if(survival())consumeHeld(1);pearlCooldown=1.0;sfx('glass',.8,1.35);swing=.45;return true;
+  return pearlLauncher.launch();
 }
 function landEnderPearl(a){
   let dest=findArrivalSpot(world,a.x,a.z,a.y);
@@ -1886,193 +1862,26 @@ function startWorld(sd,saved){
   const lt=$('loadTip');if(lt)lt.textContent=tips[(Math.random()*tips.length)|0];
 
 }
-let idb=null,saveRaw=null,lastBak=0,saveWriteQueue=Promise.resolve(),saveRevision=0;
-let testPersistenceAdapters=null;
-function saveLocalStorage(){return testPersistenceAdapters&&testPersistenceAdapters.localStorage?testPersistenceAdapters.localStorage:localStorage;}
-const BAK_KEY=SAVE_KEY+'-bak'; // legacy single-backup key
-const BAK_KEYS=[SAVE_KEY+'-bak-1',SAVE_KEY+'-bak-2',SAVE_KEY+'-bak-3'];
-const CRC32_TABLE=(()=>{
-  const table=new Uint32Array(256);
-  for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=(c&1)?(0xedb88320^(c>>>1)):(c>>>1);table[n]=c>>>0;}
-  return table;
-})();
-const SAVE_ENCODER=new TextEncoder();
-function crc32(text){
-  const bytes=SAVE_ENCODER.encode(text);let crc=0xffffffff;
-  for(let i=0;i<bytes.length;i++)crc=(crc>>>8)^CRC32_TABLE[(crc^bytes[i])&255];
-  return ((crc^0xffffffff)>>>0).toString(16).padStart(8,'0');
-}
-function encodeSave(payload){
-  const body=JSON.stringify(payload);
-  return JSON.stringify(Object.assign({},payload,{crc:crc32(body)}));
-}
-function idbOpen(){if(testPersistenceAdapters&&typeof testPersistenceAdapters.idbOpen==='function')return Promise.resolve(testPersistenceAdapters.idbOpen());return new Promise(function(res){try{const r=indexedDB.open('kubomir',1);r.onupgradeneeded=function(){r.result.createObjectStore('s');};r.onsuccess=function(){res(r.result);};r.onerror=r.onblocked=function(){res(null);};}catch(e){res(null);}});}
-function idbGet(k){if(testPersistenceAdapters&&typeof testPersistenceAdapters.idbGet==='function')return Promise.resolve(testPersistenceAdapters.idbGet(k));return new Promise(function(res){if(!idb)return res(null);try{const q=idb.transaction('s').objectStore('s').get(k);q.onsuccess=function(){res(q.result||null);};q.onerror=function(){res(null);};}catch(e){res(null);}});}
-function idbPut(k,v){if(testPersistenceAdapters&&typeof testPersistenceAdapters.idbPut==='function')return Promise.resolve(testPersistenceAdapters.idbPut(k,v));return new Promise(function(res){if(!idb)return res(false);try{const t=idb.transaction('s','readwrite');t.objectStore('s').put(v,k);t.oncomplete=function(){res(true);};t.onerror=t.onabort=function(){res(false);};}catch(e){res(false);}});}
-function idbDel(k){return new Promise(function(res){if(!idb)return res(false);try{const t=idb.transaction('s','readwrite');t.objectStore('s').delete(k);t.oncomplete=function(){res(true);};t.onerror=t.onabort=function(){res(false);};}catch(e){res(false);}});}
-function safeStack(s){
-  // Не принимать AIR (id=0) и отрицательные id; сохранять целостность стак-данных.
-  if(!s||!Number.isInteger(s.id)||s.id<=0||(!defs[s.id]&&!items[s.id])||!Number.isFinite(s.n)||s.n<1)return null;
-  const id=s.id;
-  const mx=stackMax(id),n=Math.min(mx,Math.floor(s.n));
-  const out={id:id,n:n,d:Number.isFinite(s.d)?Math.max(0,s.d):0};
-  if(s.ench&&typeof s.ench==='object'){
-    out.ench={};for(const k of Object.keys(s.ench).slice(0,32)){const v=Math.max(0,Math.min(5,s.ench[k]|0));if(v)out.ench[k]=v;}
-  }
-  return out;
-}
 function saveStatus(state,msg){
   const el=$('saveState');if(!el)return;
   el.classList.toggle('saving',state==='saving');el.classList.toggle('error',state==='error');
   el.textContent=(state==='saving'?'◌ ':state==='error'?'⚠ ':'● ')+(msg||'Сохранено');
 }
-const saveOk=function(r){
-  try{
-    const s=JSON.parse(r),validStack=q=>q===null||!!(q&&Number.isInteger(q.id)&&(defs[q.id]||items[q.id])&&Number.isFinite(q.n)&&q.n>=1&&q.n<=stackMax(q.id));
-    // Форматы v4-v8 читаются; начиная с v8 сохранения дополнительно защищены CRC32.
-    if(!s||(s.v!==undefined&&(typeof s.v!=='number'||s.v<4||s.v>SAVE_SCHEMA))||!Number.isFinite(s.seed)||!Array.isArray(s.mods)||s.mods.length>100000)return false;
-    if(s.v>=8){
-      if(s.crc===undefined){if(s.v>=SAVE_SCHEMA)return false;}
-      else{
-        if(typeof s.crc!=='string'||!/^[0-9a-f]{8}$/i.test(s.crc))return false;
-        const payload=Object.assign({},s);delete payload.crc;
-        if(crc32(JSON.stringify(payload))!==s.crc.toLowerCase())return false;
-      }
-    }
-    if(s.dimension!==undefined&&!['overworld','nether','end','aether'].includes(s.dimension))return false;
-    if(s.dims!==undefined){if(!s.dims||typeof s.dims!=='object'||Array.isArray(s.dims))return false;for(const dn of Object.keys(s.dims)){const d=s.dims[dn];if(!['overworld','nether','end','aether'].includes(dn)||!d||typeof d!=='object'||!Array.isArray(d.mods)||d.mods.length>100000||!Array.isArray(d.tiles)||d.tiles.length>100000||!Array.isArray(d.crops)||d.crops.length>100000||!Array.isArray(d.flows)||d.flows.length>4096||!Array.isArray(d.drops)||d.drops.length>512)return false;}}
-    if(s.mode!==undefined&&s.mode!=='survival'&&s.mode!=='creative')return false;
-    for(const e of s.mods){
-      if(!Array.isArray(e)||e.length<3||!Number.isInteger(e[0])||!Number.isInteger(e[1])||Math.abs(e[0])>1000000||Math.abs(e[1])>1000000||!Array.isArray(e[2])||e[2].length>CH)return false;
-      for(const q of e[2])if(!Array.isArray(q)||q.length<2||!Number.isInteger(q[0])||q[0]<0||q[0]>=CH||!Number.isInteger(q[1])||q[1]<0||q[1]>=NB||!defs[q[1]])return false;
-    }
-    if(s.inv!==undefined&&(!Array.isArray(s.inv)||s.inv.length>36||!s.inv.every(validStack)))return false;
-    if(s.armor!==undefined&&(!Array.isArray(s.armor)||s.armor.length>4||!s.armor.every(validStack)))return false;
-    if(s.off!==undefined&&!validStack(s.off))return false;
-    if(s.pos!==undefined&&(!Array.isArray(s.pos)||s.pos.length<5||!s.pos.slice(0,5).every(Number.isFinite)||Math.abs(s.pos[0])>1000000||Math.abs(s.pos[2])>1000000))return false;
-    if(s.stats!==undefined&&(!Array.isArray(s.stats)||s.stats.length<3||!s.stats.slice(0,3).every(Number.isFinite)))return false;
-    if(s.sp!==undefined&&s.sp!==null&&(!Number.isFinite(s.sp.x)||!Number.isFinite(s.sp.y)||!Number.isFinite(s.sp.z)))return false;
-    if(s.tiles!==undefined){
-      if(!Array.isArray(s.tiles)||s.tiles.length>100000)return false;
-      for(const e of s.tiles){
-        if(!Array.isArray(e)||typeof e[0]!=='string'||!e[1]||typeof e[1]!=='object')return false;
-        const t=e[1];
-        if(t.chest){if(!Array.isArray(t.slots)||t.slots.length!==27||!t.slots.every(validStack))return false;}
-        else if(!validStack(t.in)||!validStack(t.fuel)||!validStack(t.out)||![t.burn,t.burnMax,t.cook].every(v=>Number.isFinite(v)&&v>=0))return false;
-      }
-    }
-    if(s.crops!==undefined){if(!Array.isArray(s.crops)||s.crops.length>100000)return false;for(const e of s.crops)if(!Array.isArray(e)||typeof e[0]!=='string'||!Number.isFinite(e[1])||e[1]<0)return false;}
-    if(s.flows!==undefined){if(!Array.isArray(s.flows)||s.flows.length>4096)return false;for(const e of s.flows)if(!Array.isArray(e)||typeof e[0]!=='string'||!e[1]||!LIQ[e[1].b]||![e[1].x,e[1].y,e[1].z,e[1].level].every(Number.isFinite)||!Number.isInteger(e[1].x)||!Number.isInteger(e[1].y)||!Number.isInteger(e[1].z))return false;}
-    if(s.drops!==undefined){if(!Array.isArray(s.drops)||s.drops.length>512)return false;for(const e of s.drops)if(!Array.isArray(e)||e.length<12||!Number.isInteger(e[0])||(!defs[e[0]]&&!items[e[0]])||!Number.isFinite(e[1])||e[1]<1||e[1]>stackMax(e[0])||!e.slice(2,11).every(Number.isFinite))return false;}
-    if(s.settings!==undefined&&(!s.settings||!Number.isFinite(s.settings.rd)||!Number.isFinite(s.settings.volume)||!Number.isFinite(s.settings.quality)))return false;
-    if(s.wx!==undefined&&(!s.wx||!Number.isFinite(s.wx.s)||!Number.isFinite(s.wx.t)||!Number.isFinite(s.wx.m)))return false;
-    return true;
-  }catch(e){return false;}
-};
-async function initStorage(){
-  idb=await idbOpen();
-  let r=await idbGet(SAVE_KEY);
-  if(!r||!saveOk(r)){
-    const candidates=[];
-    for(const k of BAK_KEYS)candidates.push(await idbGet(k));
-    candidates.push(await idbGet(BAK_KEY));
-    r=candidates.find(x=>x&&saveOk(x))||null;
-    if(r)console.warn('save: восстановлено из резервной копии');
-  }
-  // Compare local emergency snapshots with IndexedDB by savedAt. An urgent
-  // pagehide write may reach saveLocalStorage() while an older IDB transaction is still pending.
-  try{
-    const localCandidates=[saveLocalStorage().getItem(SAVE_KEY),...BAK_KEYS.map(k=>saveLocalStorage().getItem(k)),saveLocalStorage().getItem(BAK_KEY)]
-      .filter(x=>x&&saveOk(x));
-    const newestLocal=localCandidates.reduce((best,x)=>{
-      if(!best)return x;
-      const timeOf=v=>{try{const q=JSON.parse(v);return Number.isFinite(q.savedAt)?q.savedAt:0;}catch(e){return 0;}};
-      return timeOf(x)>=timeOf(best)?x:best;
-    },null);
-    const saveTime=v=>{try{const q=JSON.parse(v);return Number.isFinite(q.savedAt)?q.savedAt:0;}catch(e){return 0;}};
-    if(newestLocal&&(!r||saveTime(newestLocal)>=saveTime(r))){r=newestLocal;if(idb)await idbPut(SAVE_KEY,r);}
-  }catch(e){}
-  saveRaw=r;
-}
-function rotateLocalBackups(prev){
-  try{
-    const b1=saveLocalStorage().getItem(BAK_KEYS[0]),b2=saveLocalStorage().getItem(BAK_KEYS[1]);
-    if(b2)saveLocalStorage().setItem(BAK_KEYS[2],b2);if(b1)saveLocalStorage().setItem(BAK_KEYS[1],b1);
-    if(prev)saveLocalStorage().setItem(BAK_KEYS[0],prev);
-  }catch(e){}
-}
-function persistSave(str,urgent){
-  if(!str||str.length<20||!saveOk(str))return false;
-  const prev=saveRaw,now=Date.now(),rotate=!!prev&&(now-lastBak>300000),revision=++saveRevision;
-  saveRaw=str;
-  saveStatus('saving','Сохранение…');
-  // Urgent saves reach saveLocalStorage() synchronously before an unload/pagehide can interrupt IndexedDB.
-  let localEmergencyWritten=false;
-  if(urgent){
-    try{
-      if(rotate)rotateLocalBackups(prev);
-      saveLocalStorage().setItem(SAVE_KEY,str);
-      localEmergencyWritten=true;
-      if(rotate)lastBak=now;
-    }catch(e){}
-  }
-  if(!idb){
-    try{
-      if(rotate&&!localEmergencyWritten)rotateLocalBackups(prev);
-      if(!localEmergencyWritten)saveLocalStorage().setItem(SAVE_KEY,str);
-      if(rotate)lastBak=now;
-      if(revision===saveRevision)saveStatus('saved','Сохранено');
-      return true;
-    }catch(e){
-      if(revision===saveRevision)saveStatus('error','Ошибка сохранения');
-      return false;
-    }
-  }
-
-  // IndexedDB writes are serialized. Older queued snapshots are skipped if a newer
-  // snapshot arrives before their transaction starts, preventing stale writes winning races.
-  const writeLatest=async()=>{
-    if(revision!==saveRevision)return;
-    let old=[];
-    if(rotate){
-      try{old=await Promise.all([idbGet(BAK_KEYS[0]),idbGet(BAK_KEYS[1])]);}
-      catch(e){old=[];}
-    }
-    if(revision!==saveRevision)return;
-    await new Promise(resolve=>{
-      let settled=false;
-      const finish=()=>{if(settled)return;settled=true;resolve();};
-      const fallback=()=>{
-        if(revision===saveRevision){
-          try{
-            if(rotate&&!localEmergencyWritten)rotateLocalBackups(prev);
-            saveLocalStorage().setItem(SAVE_KEY,str);
-            if(rotate)lastBak=now;
-            saveStatus('saved','Локальная копия');
-          }catch(e){
-            saveStatus('error','Ошибка сохранения');
-            showMsg('Не удалось сохранить мир: хранилище недоступно');
-          }
-        }
-        finish();
-      };
-      try{
-        const tx=idb.transaction('s','readwrite'),store=tx.objectStore('s');
-        if(rotate){if(old[1])store.put(old[1],BAK_KEYS[2]);if(old[0])store.put(old[0],BAK_KEYS[1]);if(prev)store.put(prev,BAK_KEYS[0]);}
-        store.put(str,SAVE_KEY);
-        tx.oncomplete=()=>{
-          if(revision===saveRevision){if(rotate)lastBak=now;saveStatus('saved','Сохранено');}
-          finish();
-        };
-        tx.onerror=tx.onabort=fallback;
-      }catch(e){fallback();}
-    });
-  };
-  saveWriteQueue=saveWriteQueue.then(writeLatest,writeLatest).catch(e=>{
-    if(revision===saveRevision){saveStatus('error','Ошибка сохранения');showMsg('Не удалось сохранить мир: '+(e&&e.message||'ошибка хранилища'));}
-  });
-  return true;
-}
+const persistenceSystem=createPersistenceSystem({
+  saveKey:SAVE_KEY,saveSchema:SAVE_SCHEMA,defs,items,stackMax,
+  chunkHeight:CH,blockCount:NB,LIQ,
+  getLocalStorage:()=>localStorage,
+  getIndexedDB:()=>indexedDB,
+  onStatus:saveStatus,
+  onMessage:message=>showMsg(message)
+});
+const encodeSave=persistenceSystem.encode;
+const saveOk=persistenceSystem.valid;
+const persistSave=persistenceSystem.persist;
+const initStorage=persistenceSystem.initialize;
+const safeStack=persistenceSystem.safeStack;
+const idbPut=persistenceSystem.putToDatabase;
+const idbDel=persistenceSystem.deleteFromDatabase;
 function snapshotDimension(w,dropList){if(!w)return null;const mods=[];for(const e of w.mods.values())mods.push([e.cx,e.cz,Array.from(e.m.entries())]);return {mods:mods,tiles:Array.from(w.tiles.entries()),crops:Array.from(w.crops.entries()),flows:Array.from(w.flows.entries()),drops:dropList||[]};}
 function restoreDimension(w,snap){if(!w||!snap)return;for(const e of snap.mods||[])if(Array.isArray(e)&&Array.isArray(e[2]))w.mods.set(K(e[0],e[1]),{cx:e[0],cz:e[1],m:new Map(e[2])});for(const e of snap.tiles||[])w.tiles.set(e[0],e[1]);for(const e of snap.crops||[])w.crops.set(e[0],e[1]);for(const e of snap.flows||[])if(e[1]&&LIQ[e[1].b])w.flows.set(e[0],e[1]);}
 function saveGame(urgent){
@@ -2087,8 +1896,9 @@ function saveGame(urgent){
 }
 function loadSave(){
   try{
-    if(!saveRaw)return null;
-    const parsed=JSON.parse(saveRaw);
+    const raw=persistenceSystem.getSavedRaw();
+    if(!raw)return null;
+    const parsed=JSON.parse(raw);
     return window.KubomirV8&&typeof window.KubomirV8.migrateLegacySave==='function'
       ?window.KubomirV8.migrateLegacySave(parsed):parsed;
   }catch(e){console.warn('save: load/migration failed',e);return null;}
@@ -3215,13 +3025,14 @@ function teleportEnderman(m,approach){
 }
 function endermanSeesPlayer(m,dist){
   if(dist>22||!camera)return false;
-  const ox=camera.position.x,oy=camera.position.y,oz=camera.position.z;
-  const tx=m.x,ty=m.y+2.48,tz=m.z,dx=tx-ox,dy=ty-oy,dz=tz-oz,len=Math.hypot(dx,dy,dz)||1;
-  const cp=Math.cos(P.pitch),vx=-Math.sin(P.yaw)*cp,vy=Math.sin(P.pitch),vz=-Math.cos(P.yaw)*cp;
-  const dot=(dx/len)*vx+(dy/len)*vy+(dz/len)*vz;
-  if(dot<.992)return false;
-  const hit=world.raycast(ox,oy,oz,dx/len,dy/len,dz/len,Math.max(.1,len-.35));
-  return !hit||hit.t>=len-.6;
+  const origin={x:camera.position.x,y:camera.position.y,z:camera.position.z};
+  const cp=Math.cos(P.pitch);
+  const direction={x:-Math.sin(P.yaw)*cp,y:Math.sin(P.pitch),z:-Math.cos(P.yaw)*cp};
+  const target={x:m.x,y:m.y+2.48,z:m.z};
+  return isTargetVisible({
+    origin,direction,target,maxDistance:Infinity,dotThreshold:.992,occlusionMargin:.6,
+    raycast:(x,y,z,dx,dy,dz,range)=>world.raycast(x,y,z,dx,dy,dz,range)
+  });
 }
 function updateMobsImpl(dt,dayF){
   mobSpawnT-=dt;if(mobSpawnT<=0){mobSpawnT=1.4;trySpawnMob(dayF);}
@@ -3402,6 +3213,23 @@ function trackProjectile(projectile){
   arrows.push(projectile);
   return projectile;
 }
+const pearlLauncher=createPearlLauncher({
+  getHeld:held,
+  getCooldown:()=>pearlCooldown,
+  setCooldown:value=>{pearlCooldown=value;},
+  getAim:()=>({origin:camera.position,yaw:P.yaw,pitch:P.pitch}),
+  createMesh:()=>{
+    const mesh=new THREE.Mesh(new THREE.SphereGeometry(.17,10,8),new THREE.MeshBasicMaterial({color:0x39c7a0}));
+    scene.add(mesh);
+    return mesh;
+  },
+  trackProjectile,
+  isSurvival:()=>survival(),
+  consumeHeld,
+  onMessage:message=>showMsg(message),
+  onSound:(kind,volume,rate)=>sfx(kind,volume,rate),
+  onSwing:()=>{swing=.45;}
+});
 
 function spawnMob(type,x,y,z,options){return mobSystem.spawn(type,x,y,z,options);}
 function removeMob(mob){return mobSystem.remove(mob);}
@@ -3689,7 +3517,7 @@ $('mCre').addEventListener('click',()=>setMode('creative'));
 $('bPlay').addEventListener('click',enterPlay);
 $('bNew').addEventListener('click',()=>{
   const t=$('seedIn').value.trim();
-  try{localStorage.removeItem(SAVE_KEY);for(const k of BAK_KEYS)localStorage.removeItem(k);localStorage.removeItem(BAK_KEY);}catch(e){}saveRaw=null;idbDel(SAVE_KEY);idbDel(BAK_KEY);for(const k of BAK_KEYS)idbDel(k);
+  persistenceSystem.clear();
   ready=false;startWorld(t?strHash(t):(Math.random()*2147483647)|0,null);
 });
 $('bResume').addEventListener('click',resumeGame);
@@ -4377,7 +4205,7 @@ if(window.KubomirV8&&typeof window.KubomirV8.install==='function'){
     SOLID:SOLID,OPAQUE:OPAQUE,LIQ:LIQ,PART:PART,WOOLS:WOOLS,
     def:def,item:item,shaped:shaped,atlasCv:atlasCv,atlasTex:atlasTex,avgCol:avgCol,
     infoName:infoName,buildBook:buildBook,setBuildBook:fn=>{buildBook=fn;},saveKey:SAVE_KEY,saveSchema:SAVE_SCHEMA,SMELT:SMELT,World:World,BIOME:BIOME,BNAME:BNAME,TREE:TREE,PLANTS:PLANTS,H:H,CS:CS,SEA:SEA,hash2:hash2,
-    initStorage:initStorage,getSaveRaw:()=>saveRaw,getIdb:()=>idb,idbPut:idbPut,
+    initStorage:initStorage,getSaveRaw:()=>persistenceSystem.getSavedRaw(),getIdb:()=>persistenceSystem.getDatabase(),idbPut:idbPut,
     openBook:openBook,showMsg:showMsg
   });}catch(v8err){console.error('Kubomir v8 expansion failed',v8err);}
 }
@@ -4578,257 +4406,19 @@ window.KubomirStartupAudit=Object.freeze({snapshot:function(){
   const sx=world?Math.floor(spawn.x)>>4:0,sz=world?Math.floor(spawn.z)>>4:0,center=world&&world.chunks.get(K(sx,sz));
   let spawnMeshes=0;if(world)for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){const c=world.chunks.get(K(sx+dx,sz+dz));if(c&&c.meshed)spawnMeshes++;}
   let contextLost=false;try{const gl=renderer.getContext();contextLost=!!(gl&&gl.isContextLost&&gl.isContextLost());}catch(e){contextLost=true;}
-  return {ready:ready,state:state,dimension:dimension,seed:seed,chunks:world?world.chunks.size:0,spawnChunks:world?readyCount():0,spawnMeshes:spawnMeshes,centerMeshed:!!(center&&center.meshed),webglContextLost:contextLost,rendererSize:{width:renderer.domElement.width,height:renderer.domElement.height}};
-}});
-if (typeof window !== 'undefined' && window.KubomirTestAPI &&
-    new URLSearchParams(window.location.search).get('test-api') === '1') {
-  const jsonCopy = value => JSON.parse(JSON.stringify(value));
-  const mapFromPairs = pairs => new Map(Array.isArray(pairs) ? pairs : []);
-  const key3 = (x,y,z) => x+','+y+','+z;
-  const registrySnapshot = () => ({
-    version: window.KubomirV8 && window.KubomirV8.version || '12.5.0',
-    saveSchema: SAVE_SCHEMA,
-    ids: jsonCopy(ID),
-    items: jsonCopy(IT),
-    textures: jsonCopy(T),
-    biomes: jsonCopy(BIOME),
-    biomeNames: jsonCopy(BNAME),
-    blocks: defs.map((d,id)=>d?Object.assign({id:id},d):null).filter(Boolean).map(d=>({
-      id:d.id,name:d.name,top:d.top,bot:d.bot,side:d.side,solid:!!d.solid,
-      opaque:!!d.opaque,liquid:!!d.liquid,part:!!d.part,cross:!!d.cross,
-      shape:d.shape||null,dropItemId:d.dropItemId||null,hard:d.hard
-    })),
-    itemDefs: Object.keys(items).map(rawId=>{const id=Number(rawId),item=items[rawId];return Object.assign({id:id},item);}).filter(Boolean).map(v=>({
-      id:v.id,name:v.name,stack:v.stack||64,placeBlock:Number.isInteger(v.placeBlock)?v.placeBlock:null,
-      category:v.category||null,tool:v.tool||null,armor:v.armor===undefined?null:v.armor,
-      potion:!!v.potion,enchantment:!!v.enchantment,enchantKey:v.enchantKey||null,
-      food:Number.isFinite(v.food)?v.food:null,dur:Number.isFinite(v.dur)?v.dur:null
-    })),
-    recipes:RECIPES.map(r=>({out:r.out,n:r.n||1,w:r.w,h:r.h,rows:r.rows||null})),
-    saveSchemaConstant:SAVE_SCHEMA,
-    mobTypes:Object.keys(MOBS),
-    bossTypes:Object.keys(MOBS).filter(k=>MOBS[k]&&MOBS[k].boss),
-    modelTypes:Object.keys(MODEL),
-    content: window.KubomirV8 && window.KubomirV8.content ? {
-      blockCount:(window.KubomirV8.content.blocks||[]).length,
-      itemCount:(window.KubomirV8.content.items||[]).length,
-      stationCount:(window.KubomirV8.content.stations||[]).length,
-      decorCount:(window.KubomirV8.content.decor||[]).length,
-      activeBiomes:(window.KubomirV8.content.activeBiomes||[]).length,
-      structures:(window.KubomirV8.content.structures||[]).slice(),
-      dungeonBlueprints:window.KubomirV9&&Array.isArray(window.KubomirV9.dungeonArchetypes)
-        ?window.KubomirV9.dungeonArchetypes.map(d=>({key:d.key,name:d.name,dimension:d.dimension})):[],
-      blockIds:jsonCopy(window.KubomirV8.content.blockIds||{}),
-      stations:(window.KubomirV8.content.stations||[]).slice(),
-      decor:(window.KubomirV8.content.decor||[]).slice(),
-      families:jsonCopy(window.KubomirV8.content.families||{}),
-      enchantments:window.KubomirV8.content.enchantments?window.KubomirV8.content.enchantments.map(v=>jsonCopy(v)):[],
-      potionCatalog:window.KubomirV8.content.potionCatalog?window.KubomirV8.content.potionCatalog.map(v=>jsonCopy(v)):[]
-    } : null
-  });
-
-  const fakeWorld = spec => {
-    const blocks = new Map((spec && spec.blocks || []).map(([x,y,z,id])=>[key3(x,y,z),id]));
-    const flows = mapFromPairs(spec && spec.flows);
-    const chunks = new Map();
-    return {
-      blocks,flows,chunks,tiles:new Map(),crops:new Map(),mods:new Map(),dirty:new Set(),
-      get(x,y,z){return blocks.has(key3(x,y,z))?blocks.get(key3(x,y,z)):ID.AIR;},
-      setBlock(x,y,z,id){blocks.set(key3(x,y,z),id);return true;},
-      loaded(){return true;},
-      genChunk(cx,cz){chunks.set(K(cx,cz),{cx,cz,d:new Uint16Array(CH),top:new Int16Array(CS*CS),lights:[],mesh:null,wmesh:null,meshed:false});return chunks.get(K(cx,cz));},
-      column(){return {h:64,biome:BIOME.PLAINS||0};},
-      raycast(){return spec && spec.raycastResult || null;}
-    };
-  };
-
-  const testApi = window.KubomirTestAPI;
-  Object.assign(testApi, {
-    registries: { snapshot: registrySnapshot },
-    portals: {
-      candidateCenters(x,y,z){return dimensionPortalCandidateCenters(x,y,z).map(c=>({cx:c.cx,cy:c.cy,cz:c.cz,u:c.u.slice(),v:c.v.slice()}));},
-      entryDelay(blockId){return dimensionPortalEntryDelay(blockId);},
-      activateNetherPortal(input){
-        const fixture=fakeWorld({blocks:input.blocks||[]});
-        const previous=world;
-        try{
-          world=fixture;
-          const result=activatePortal(input.x,input.y,input.z);
-          return {
-            result,
-            portalCount:Array.from(fixture.blocks.values()).filter(id=>id===ID.NETHER_PORTAL).length,
-            blocks:Array.from(fixture.blocks.entries())
-          };
-        }finally{world=previous;}
-      },
-      activateFrame(input){
-        const type=input.type==='end'?'end':'aether';
-        const ring=(input.ring||[]).map(p=>p.slice());
-        const frameId=type==='end'?ID.END_PORTAL_FRAME_BLOCK:ID.AETHER_PORTAL_STONE;
-        const point=input.activate||ring[0];
-        const filledId=type==='end'?ID.END_FRAME_FILLED:ID.AETHER_FRAME_FILLED;
-        const fixture=fakeWorld({blocks:ring.map(p=>[
-          p[0],p[1],p[2],
-          p[0]===point[0]&&p[1]===point[1]&&p[2]===point[2]?frameId:filledId
-        ]).concat(input.blocks||[])});
-        const previous={world,held:inv[sel],mode:gameMode,awaitExit:portalAwaitExit,timer:portalTimer,saveGame,questProgress,sfx,showMsg};
-        let result=false;
-        try{
-          world=fixture;inv[sel]={id:type==='end'?IT.ENDER_EYE:IT.AETHER_EYE,n:1,d:0};
-          gameMode='creative';portalAwaitExit=true;portalTimer=3;
-          saveGame=function(){return true;};questProgress=function(){};sfx=function(){};showMsg=function(){};
-          result=activateDimensionFrame(type,point[0],point[1],point[2]);
-          const portalId=type==='end'?ID.END_PORTAL_TILE:ID.AETHER_PORTAL_TILE;
-          return {result,portalCount:Array.from(fixture.blocks.values()).filter(id=>id===portalId).length,portalAwaitExit,portalTimer,blocks:Array.from(fixture.blocks.entries())};
-        } finally {
-          world=previous.world;inv[sel]=previous.held;gameMode=previous.mode;
-          portalAwaitExit=previous.awaitExit;portalTimer=previous.timer;
-          saveGame=previous.saveGame;questProgress=previous.questProgress;sfx=previous.sfx;showMsg=previous.showMsg;
-        }
-      }
-    },
-    geometry: {
-      partBoxes(id,mesh){return partBoxes(id,0,0,0,()=>ID.AIR,mesh!==false).map(q=>q.slice());}
-    },
-    icons: {
-      blockIcon(id){return blockIcon(id);},
-      iconFor(id){return iconFor(id);},
-      audit(){return auditIconRegistry();},
-      categoryMatches(id,isBlock,tab){return creativeCategoryMatches(id,isBlock,tab);}
-    },
-    fluids: {
-      collectPool(input){
-        const fixture=fakeWorld({blocks:input.blocks||[],flows:input.flows||[]});
-        return collectFluidPool(fixture,input.x,input.y,input.z,input.liquid,input.maxCells||12000);
-      }
-    },
-    beds: {
-      place(input){
-        const origin={x:input.x===undefined?20:input.x,y:input.y===undefined?6:input.y,z:input.z===undefined?20:input.z};
-        const dir=Number.isInteger(input.direction)?input.direction&3:0;
-        const floorId=Number.isInteger(input.floorId)?input.floorId:Array.from(SOLID).findIndex(Boolean);
-        const dx=FD[dir][0],dz=FD[dir][1],fixture=fakeWorld({blocks:[
-          [origin.x,origin.y-1,origin.z,floorId],
-          [origin.x+dx,origin.y-1,origin.z+dz,floorId]
-        ].concat(input.extraBlocks||[])});
-        const old={world,yaw:P.yaw,x:P.x,y:P.y,z:P.z,spawnPoint};
-        let placed=false,foot=ID.AIR,head=ID.AIR,spawnCleared=false;
-        try{
-          world=fixture;P.yaw=[0,Math.PI*1.5,Math.PI,Math.PI*.5][dir];
-          P.x=origin.x+8;P.y=origin.y;P.z=origin.z+8;spawnPoint={x:1,y:1,z:1,bed:{x:origin.x,y:origin.y,z:origin.z,dir}};
-          placed=placeBedCells(origin.x,origin.y,origin.z);
-          foot=fixture.get(origin.x,origin.y,origin.z);
-          head=fixture.get(origin.x+dx,origin.y,origin.z+dz);
-          if(placed){removeBedPair(origin.x,origin.y,origin.z,foot);spawnCleared=spawnPoint===null;}
-          return {placed,direction:dir,foot,head,spawnCleared,blocks:Array.from(fixture.blocks.entries())};
-        } finally {
-          world=old.world;P.yaw=old.yaw;P.x=old.x;P.y=old.y;P.z=old.z;spawnPoint=old.spawnPoint;
-        }
-      },
-      partInfo(x,y,z,id){return bedPartInfo(x,y,z,id);}
-    },
-    persistence: {
-      configureAdapters(adapters){
-        testPersistenceAdapters=adapters||{};
-        idb=testPersistenceAdapters.idb||null;
-        saveRaw=testPersistenceAdapters.saveRaw||null;
-        lastBak=Number(testPersistenceAdapters.lastBak)||0;
-        saveWriteQueue=Promise.resolve();saveRevision=0;
-      },
-      encode(payload){return encodeSave(payload);},
-      valid(value){return saveOk(value);},
-      persist(value,urgent){return persistSave(value,!!urgent);},
-      initialize(){return initStorage();},
-      flush(){return saveWriteQueue;},
-      snapshot(){return {saveRaw,saveRevision,lastBak,hasIdb:!!idb};}
-    },
-    performance: {
-      snapshot(){
-        const gl=renderer.getContext();
-        return {
-          deviceMemory:DEVICE_MEMORY_GB,maxRenderDistance:MAX_RENDER_DISTANCE,
-          maxDevicePixelRatio:MAX_DEVICE_PIXEL_RATIO,renderDistance:rd,
-          contextAttributes:gl.getContextAttributes?gl.getContextAttributes():null,
-          startupReady:ready,spawnChunks:world?readyCount():0,centerMeshed:window.KubomirStartupAudit.snapshot().centerMeshed
-        };
-      }
-    },
-    startup: { snapshot(){return window.KubomirStartupAudit.snapshot();} },
-    entities: {
-      snapshot(){return {mobs:Object.keys(MOBS),bosses:Object.keys(MOBS).filter(k=>MOBS[k]&&MOBS[k].boss),models:Object.keys(MODEL)};},
-      endermanSeesPlayer(input){
-        const old={world,yaw:P.yaw,pitch:P.pitch,camera:camera.position.clone()};
-        try{
-          world={raycast(){return input.blocked?{t:Math.max(0,input.distance-1)}:null;}};
-          camera.position.set(input.origin.x,input.origin.y,input.origin.z);
-          P.yaw=input.yaw||0;P.pitch=input.pitch||0;
-          return endermanSeesPlayer({x:input.target.x,y:input.target.y,z:input.target.z},input.distance||Math.hypot(input.target.x-input.origin.x,input.target.y-input.origin.y,input.target.z-input.origin.z));
-        } finally {world=old.world;P.yaw=old.yaw;P.pitch=old.pitch;camera.position.copy(old.camera);}
-      }
-    },
-    fishing: {
-      exerciseWaterCast(){
-        const previous={world,held:inv[sel],mode:gameMode,yaw:P.yaw,pitch:P.pitch,camera:camera.position.clone(),
-          state:fishingState,showMsg,sfx,sfxTwang};
-        let casted=false,phaseAfterCast=null,phaseAfterLanding=null;
-        try{
-          world=fakeWorld({blocks:[
-            [0,10,-2,ID.WATER],[0,10,-3,ID.WATER],[0,10,-4,ID.WATER],
-            [0,9,-2,ID.WATER],[0,9,-3,ID.WATER],[0,9,-4,ID.WATER]
-          ]});
-          gameMode='creative';inv[sel]={id:IT.FISHING_ROD,n:1,d:0};P.yaw=0;P.pitch=0;
-          camera.position.set(0,10,0);fishingState=null;
-          showMsg=function(){};sfx=function(){};sfxTwang=function(){};
-          casted=castFishingRod();phaseAfterCast=fishingState&&fishingState.phase;
-          if(casted)updateFishing(.5);
-          phaseAfterLanding=fishingState&&fishingState.phase;
-          if(fishingState)stopFishing();
-          return {casted,phaseAfterCast,phaseAfterLanding};
-        } finally{
-          if(fishingState)stopFishing();
-          world=previous.world;inv[sel]=previous.held;gameMode=previous.mode;P.yaw=previous.yaw;P.pitch=previous.pitch;
-          camera.position.copy(previous.camera);fishingState=previous.state;
-          showMsg=previous.showMsg;sfx=previous.sfx;sfxTwang=previous.sfxTwang;
-        }
-      },
-      loot(){return fishingLoot().slice();}
-    },
-    pearls: {
-      exerciseThrow(){
-        const previous={held:inv[sel],mode:gameMode,cooldown:pearlCooldown,arrows:arrows.length};
-        try{
-          inv[sel]={id:IT.ENDER_PEARL,n:1,d:0};gameMode='creative';pearlCooldown=0;
-          const ok=throwEnderPearl(),made=arrows.slice(previous.arrows);
-          const result={ok,cooldown:pearlCooldown,projectiles:made.length};
-          for(const a of made){if(a.m){scene.remove(a.m);if(a.m.geometry)a.m.geometry.dispose();if(a.m.material)a.m.material.dispose();}}
-          arrows.splice(previous.arrows);
-          pearlCooldown=previous.cooldown;
-          return result;
-        } finally{
-          for(const a of arrows.slice(previous.arrows))if(a.m)scene.remove(a.m);
-          arrows.splice(previous.arrows);
-          inv[sel]=previous.held;gameMode=previous.mode;pearlCooldown=previous.cooldown;
-        }
-      }
-    },
-    adventure: {
-      snapshot(){
-        const v=window.KubomirV9||{};
-        const methods=['applyPotion','modifyAttackDamage','modifyBlockDrops','modifyIncomingDamage','noteDimensionVisit','snapshot','load','update','tameTarget'];
-        return {version:v.version||null,methods:Object.fromEntries(methods.map(k=>[k,typeof v[k]==='function'])),
-          functions:Object.keys(v).filter(k=>typeof v[k]==='function'),
-          installError:window.__kubomirV9InstallError||null,
-          dungeonArchetypes:Array.isArray(v.dungeonArchetypes)?v.dungeonArchetypes.map(d=>({key:d.key,name:d.name,dimension:d.dimension})):[],
-          snapshotData:typeof v.snapshot==='function'?v.snapshot():null};
-      }
-    },
-    extensions: {
-      migrateLegacySave(value){return window.KubomirV8.migrateLegacySave(jsonCopy(value));},
-      version8(){return {version:window.KubomirV8&&window.KubomirV8.version||null,hasContent:!!(window.KubomirV8&&window.KubomirV8.content),hasMigrator:!!(window.KubomirV8&&typeof window.KubomirV8.migrateLegacySave==='function')};}
+  return {
+    ready:ready,state:state,dimension:dimension,seed:seed,
+    chunks:world?world.chunks.size:0,spawnChunks:world?readyCount():0,spawnMeshes:spawnMeshes,
+    centerMeshed:!!(center&&center.meshed),webglContextLost:contextLost,
+    rendererSize:{width:renderer.domElement.width,height:renderer.domElement.height},
+    entityCatalog:{
+      mobs:Object.keys(MOBS),
+      bosses:Object.keys(MOBS).filter(key=>MOBS[key]&&MOBS[key].boss),
+      models:Object.keys(MODEL)
     }
-  });
-  Object.freeze(testApi);
-}
+  };
+}});
+
 
 
 window.KubomirRuntime = Object.freeze({

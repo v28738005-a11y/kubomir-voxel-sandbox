@@ -56,24 +56,40 @@ async function main() {
     const page = await browser.newPage();
     const pageErrors = [];
     page.on('pageerror', error => pageErrors.push(error.message));
-    await page.goto(`${SERVER_URL}/?test-api=1`, { waitUntil: 'domcontentloaded' });
+    await page.goto(SERVER_URL, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => {
-      return typeof window.KubomirTestAPI?.generateChunkSnapshot === 'function';
-    }, null, { timeout: 15_000 });
+      return window.KubomirStartupAudit?.snapshot?.().ready === true &&
+        !!window.KubomirCoreState?.world?.instance;
+    }, null, { timeout: 90_000 });
 
     const cases = [];
     for (const seed of SEEDS) {
       for (const dimension of DIMENSIONS) {
         for (const [cx, cz] of CHUNK_COORDINATES) {
-          const snapshot = await page.evaluate(
-            input => window.KubomirTestAPI.generateChunkSnapshot(
-              input.seed,
-              input.dimension,
-              input.cx,
-              input.cz
-            ),
-            { seed, dimension, cx, cz }
-          );
+          const snapshot = await page.evaluate(input => {
+            const activeWorld=window.KubomirCoreState.world.instance;
+            const world=new activeWorld.constructor(input.seed,input.dimension);
+            const chunk=world.genChunk(input.cx,input.cz);
+            const entriesForChunk=map=>Array.from(map.entries())
+              .filter(([key])=>{
+                const parts=String(key).split(',');
+                if(parts.length<3)return false;
+                const x=Number(parts[0]),z=Number(parts[2]);
+                return Number.isInteger(x)&&Number.isInteger(z)&&
+                  (x>>4)===input.cx&&(z>>4)===input.cz;
+              })
+              .sort(([a],[b])=>String(a).localeCompare(String(b)))
+              .map(([key,value])=>[String(key),value]);
+            const jsonSafe=value=>JSON.parse(JSON.stringify(value));
+            return {
+              seed:world.seed,dimension:world.dimension,cx:input.cx,cz:input.cz,
+              blocks:Array.from(chunk.d),top:Array.from(chunk.top),
+              lights:chunk.lights.map(light=>light.slice()),
+              tiles:jsonSafe(entriesForChunk(world.tiles)),
+              crops:jsonSafe(entriesForChunk(world.crops)),
+              flows:jsonSafe(entriesForChunk(world.flows))
+            };
+          },{seed,dimension,cx,cz});
           cases.push({
             seed,
             dimension,
