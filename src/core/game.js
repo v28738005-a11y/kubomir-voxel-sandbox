@@ -14,7 +14,7 @@ import {
 import { createAudioSystem } from '../audio/audio.js';
 import { createPlayerSystem, createInventorySystem, createInteractionSystem, createFishingSystem } from '../gameplay/index.js';
 import { createMobSystem, createBossSystem, createVillagerSystem, createProjectileSystem } from '../entities/index.js';
-import { createHud, createInventoryScreen, createRecipeBook, createInputSystem } from '../ui/index.js';
+import { createHud, createInventoryScreen, createRecipeBook, createInputSystem, createQuestJournal, createTradingScreen } from '../ui/index.js';
 
 'use strict';
 if(typeof THREE==='undefined'){
@@ -1179,30 +1179,7 @@ function tryTurnInVillageQuest(){
   return false;
 }
 function renderJournal(){
-  const list=$('questList');if(!list)return;
-  list.innerHTML='';
-  const mkSec=t=>{const h=document.createElement('div');h.className='questSec';h.textContent=t;list.appendChild(h);};
-  const mkRow=(id)=>{
-    const q=QUEST_DEF[id],st=questState[id]||{s:'locked',p:0};
-    const row=document.createElement('div');
-    row.className='questRow '+(st.s==='done'?'done':st.s==='active'?'active':'locked');
-    const status=st.s==='done'?'✓ Выполнено':st.s==='active'?'В процессе':'Закрыто';
-    let prog='';
-    if(st.s==='active')prog='<div class="qProg">Прогресс: '+(st.p|0)+' / '+q.target+'</div>';
-    else if(st.s==='done')prog='<div class="qProg">'+status+'</div>';
-    else prog='<div class="qProg">'+status+'</div>';
-    const rew=(q.reward||[]).map(r=>{const inf=info(r[0]);return (inf?inf.name:('#'+r[0]))+(r[1]>1?' ×'+r[1]:'');}).join(', ');
-    row.innerHTML='<div class="qTitle">'+q.title+'</div><div class="qDesc">'+(st.s==='locked'?'???':q.desc)+'</div>'+prog+(st.s!=='locked'&&rew?'<div class="qReward">Награда: '+rew+'</div>':'');
-    list.appendChild(row);
-  };
-  mkSec('СЮЖЕТ');
-  QUEST_STORY.forEach(mkRow);
-  mkSec('ЗАДАНИЯ ЖИТЕЛЕЙ');
-  ['v_bread','v_guard','v_wool','v_rare'].forEach(mkRow);
-  const done=Object.keys(QUEST_DEF).filter(id=>questState[id]&&questState[id].s==='done').length;
-  const total=Object.keys(QUEST_DEF).length;
-  const hint=$('journalHint');
-  if(hint)hint.textContent='Выполнено '+done+' из '+total+' · клавиша J';
+  return questJournal.render();
 }
 function openJournal(){
   if(state!=='play'&&state!=='pause'&&state!=='inv')return;
@@ -3286,10 +3263,15 @@ function canAddItem(id,n){
 function consumeItem(id,n){
   return inventorySystem.consumeItem(id,n);
 }
-function tradeRows(title,rows){tradeTarget=title;state='trade';breaking=false;useEnd();for(const k in keys)keys[k]=false;if(document.pointerLockElement)document.exitPointerLock();show('trade',true);show('inv',false);renderTrade(rows);}
+function tradeRows(title,rows){
+  tradeTarget=title;state='trade';breaking=false;useEnd();
+  for(const key in keys)keys[key]=false;
+  if(document.pointerLockElement)document.exitPointerLock();
+  show('trade',true);show('inv',false);
+  return renderTrade(rows);
+}
 function renderTrade(rows){
-  const list=$('tradeList');list.innerHTML='';
-  rows.forEach(r=>{const row=document.createElement('div');row.className='tradeRow';const cost=document.createElement('div');cost.className='cost';cost.textContent=r.label;const btn=document.createElement('button');btn.className='btn sm go';btn.textContent=r.button||'Обменять';btn.disabled=!canAddItem(r.out,r.outN)||inv.reduce((a,s)=>a+(s&&s.id===r.cost?s.n:0),0)<r.costN;btn.addEventListener('click',()=>{if(state!=='trade')return;if(inv.reduce((a,s)=>a+(s&&s.id===r.cost?s.n:0),0)<r.costN||!canAddItem(r.out,r.outN))return;consumeItem(r.cost,r.costN);addItem(r.out,r.outN);renderTrade(rows);showMsg('Обмен выполнен');sfx('pop',.7,1.15);});row.appendChild(cost);row.appendChild(btn);list.appendChild(row);});
+  return tradingScreen.render(rows);
 }
 function openVillagerTradeImpl(v){
   questProgress('explorer',1);
@@ -3304,23 +3286,25 @@ function openVillagerTradeImpl(v){
     mayor:[{label:'12 хлеба → 2 изумруда',cost:IT.BREAD,costN:12,out:IT.EMERALD,outN:2},{label:'5 изумрудов → 1 алмаз',cost:IT.EMERALD,costN:5,out:IT.DIAMOND,outN:1}],
     merchant:[{label:'3 изумруда → 1 золотое яблоко',cost:IT.EMERALD,costN:3,out:IT.GAPPLE,outN:1},{label:'2 изумруда → 1 рубин',cost:IT.EMERALD,costN:2,out:IT.RUBY,outN:1}]
   };
-  const rows=professionRows[v.job]||professionRows.farmer;
-  // кнопка сдачи активного деревенского задания
+  const rows=(professionRows[v.job]||professionRows.farmer).slice();
+  // Quest turn-in uses the same screen module, but remains an injected game action.
   const canTurn=questState.v_bread&&questState.v_bread.s==='active'&&hasItemCount(IT.BREAD)>=12
     ||questState.v_wool&&questState.v_wool.s==='active'
     ||questState.v_rare&&questState.v_rare.s==='active'&&hasItemCount(IT.EMERALD)>=3&&hasItemCount(IT.DIAMOND)>=1;
-  tradeRows(v,rows);
-  if(canTurn||(questState.v_bread&&questState.v_bread.s==='active')||(questState.v_wool&&questState.v_wool.s==='active')||(questState.v_rare&&questState.v_rare.s==='active')){
-    const list=$('tradeList');
-    const row=document.createElement('div');row.className='tradeRow';
-    const cost=document.createElement('div');cost.className='cost';cost.textContent='Сдать предметы по активному заданию жителей';
-    const btn=document.createElement('button');btn.className='btn sm go';btn.textContent='Сдать задание';
-    btn.addEventListener('click',()=>{
-      if(tryTurnInVillageQuest()){showMsg('Задание сдано');sfx('pop',.8,1.2);openVillagerTrade(v);}
-      else showMsg('Не хватает предметов для сдачи');
+  if(canTurn||(questState.v_bread&&questState.v_bread.s==='active')||
+     (questState.v_wool&&questState.v_wool.s==='active')||
+     (questState.v_rare&&questState.v_rare.s==='active')){
+    rows.push({
+      label:'Сдать предметы по активному заданию жителей',
+      button:'Сдать задание',
+      action:()=>{
+        if(tryTurnInVillageQuest()){
+          showMsg('Задание сдано');sfx('pop',.8,1.2);openVillagerTrade(v);
+        }else showMsg('Не хватает предметов для сдачи');
+      }
     });
-    row.appendChild(cost);row.appendChild(btn);list.appendChild(row);
   }
+  tradeRows(v,rows);
 }
 const villagerSystem=createVillagerSystem({
   villagers,
@@ -3332,9 +3316,26 @@ const villagerSystem=createVillagerSystem({
 
 function openPiglinTrade(m){
   $('tradeTitle').textContent='Пиглин';$('tradeHint').textContent='Пиглин обменивает золотые слитки на случайную добычу';
-  const row={label:'1 золотой слиток → случайный бартер',cost:IT.GOLD,costN:1,out:IT.GOLD_NUGGET,outN:1,button:'Предложить золото'};
+  const row={
+    label:'1 золотой слиток → случайный бартер',
+    button:'Предложить золото',
+    disabled:()=>hasItemCount(IT.GOLD)<1,
+    action:()=>{
+      if(!consumeItem(IT.GOLD,1))return;
+      const randomValue=Math.random();
+      const drop=randomValue<.38?[IT.GOLD_NUGGET,5+Math.floor(Math.random()*9)]:
+        randomValue<.62?[IT.QUARTZ,2+Math.floor(Math.random()*5)]:
+        randomValue<.79?[IT.ENDER_PEARL,1+Math.floor(Math.random()*2)]:
+        randomValue<.91?[IT.BLAZE_ROD,1+Math.floor(Math.random()*2)]:
+        randomValue<.97?[IT.FIRE_CHARGE,2]:[IT.GHAST_TEAR,1];
+      const remainder=addItem(drop[0],drop[1]);
+      if(remainder)spawnItem(P.x,P.y+1,P.z,drop[0],remainder,0,0,1);
+      showMsg('Пиглин выдал: '+items[drop[0]].name);
+      sfx('pop',.9,.8);
+      openPiglinTrade(m);
+    }
+  };
   tradeRows(m,[row]);
-  const oldBtn=$('tradeList').querySelector('button');if(oldBtn){const btn=oldBtn.cloneNode(true);oldBtn.replaceWith(btn);btn.disabled=inv.reduce((a,s)=>a+(s&&s.id===IT.GOLD?s.n:0),0)<1;btn.onclick=()=>{if(!consumeItem(IT.GOLD,1))return;const r=Math.random(),drop=r<.38?[IT.GOLD_NUGGET,5+Math.floor(Math.random()*9)]:r<.62?[IT.QUARTZ,2+Math.floor(Math.random()*5)]:r<.79?[IT.ENDER_PEARL,1+Math.floor(Math.random()*2)]:r<.91?[IT.BLAZE_ROD,1+Math.floor(Math.random()*2)]:r<.97?[IT.FIRE_CHARGE,2]:[IT.GHAST_TEAR,1];const left=addItem(drop[0],drop[1]);if(left)spawnItem(P.x,P.y+1,P.z,drop[0],left,0,0,1);showMsg('Пиглин выдал: '+items[drop[0]].name);sfx('pop',.9,.8);openPiglinTrade(m);};}
 }
 function closeTrade(){if(state!=='trade')return;show('trade',false);tradeTarget=null;state='play';lockPointer();}
 function findEndermanLanding(m,cx,cz,approach){
@@ -3772,6 +3773,17 @@ const inputSystem=createInputSystem({
   onDebug:()=>{$('dbg').classList.toggle('hidden',!debugOn);}
 });
 inputSystem.attach();
+const questJournal=createQuestJournal({
+  document,getElement:$,questDefinitions:QUEST_DEF,questStory:QUEST_STORY,
+  getQuestState:()=>questState,itemInfo:id=>info(id)
+});
+const tradingScreen=createTradingScreen({
+  document,getElement:$,getState:()=>state,
+  getItemCount:id=>hasItemCount(id),canAddItem:(id,n)=>canAddItem(id,n),
+  consumeItem:(id,n)=>consumeItem(id,n),addItem:(id,n)=>addItem(id,n),
+  showMessage:message=>showMsg(message),
+  onSound:(kind,volume,rate)=>sfx(kind,volume,rate)
+});
 function setMode(m){
   gameMode=m;$('mSurv').classList.toggle('on',m==='survival');$('mCre').classList.toggle('on',m==='creative');
   if(m==='creative'){P.hp=20;P.food=20;}else setFly(false);statDirty=true;statCache='';

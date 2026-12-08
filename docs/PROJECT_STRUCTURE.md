@@ -92,3 +92,6 @@ node tests/run-all.cjs
 - `src/ui/inventory-screen.js` — рендеринг рюкзака/верстака/печи/сундука/креативного каталога, курсор стека, quick-move и визуальные операции сетки крафта.
 - `src/ui/recipe-book.js` — построение книги рецептов и плавки, поиск и фильтрация строк.
 - `src/ui/input.js` — keyboard, pointer lock/drag, mouse, touch joystick/buttons, wheel и Gamepad API; игровые действия поступают через DI callbacks.
+
+- `src/ui/quest-journal.js` — рендеринг статусов, описаний и наград журнала заданий по injected Adventure state.
+- `src/ui/trading-screen.js` — DOM строк обмена, disabled-состояния и обработчики стандартных/пользовательских торговых действий.

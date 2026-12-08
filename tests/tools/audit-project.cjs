@@ -51,6 +51,8 @@ const requiredPaths = [
   'src/ui/inventory-screen.js',
   'src/ui/recipe-book.js',
   'src/ui/input.js',
+  'src/ui/quest-journal.js',
+  'src/ui/trading-screen.js',
   'src/ui/index.js',
   'src/content/core-registry.js',
   'src/content/catalog.js',
@@ -135,13 +137,17 @@ const uiCompositionValid = [
   /createHud\s*\(/,
   /createInventoryScreen\s*\(/,
   /createRecipeBook\s*\(/,
-  /createInputSystem\s*\(/
+  /createInputSystem\s*\(/,
+  /createQuestJournal\s*\(/,
+  /createTradingScreen\s*\(/
 ].every((pattern) => pattern.test(coreGameSource));
 const uiScreenImplementationsDelegated =
   /function renderInv\(\)\s*\{\s*return inventoryScreen\.render\(\);\s*\}/.test(coreGameSource) &&
   /function openInv\([^)]*\)\s*\{\s*return inventoryScreen\.open\(/.test(coreGameSource) &&
-  /function buildBook\(\)\s*\{\s*return recipeBook\.build\(\);\s*}/.test(coreGameSource) &&
-  /function buildHotbar\(\)\s*\{\s*return hudSystem\.buildHotbar\(\);\s*}/.test(coreGameSource);
+  /function buildBook\(\)\s*\{\s*return recipeBook\.build\(\);\s*\}/.test(coreGameSource) &&
+  /function buildHotbar\(\)\s*\{\s*return hudSystem\.buildHotbar\(\);\s*\}/.test(coreGameSource) &&
+  /function renderJournal\(\)\s*\{\s*return questJournal\.render\(\);\s*\}/.test(coreGameSource) &&
+  /function renderTrade\(rows\)\s*\{\s*return tradingScreen\.render\(rows\);\s*\}/.test(coreGameSource);
 const uiEventListenersDelegated = ![
   /addEventListener\(['"]keydown['"]/,
   /addEventListener\(['"]keyup['"]/,
@@ -198,7 +204,9 @@ const report = {
   worldModulesRendererIndependent,
   uiCompositionValid,
   uiScreenImplementationsDelegated,
-  uiEventListenersDelegated,\n  uiInputImplementationsDelegated,\n  uiHudImplementationsDelegated,
+  uiEventListenersDelegated,
+  uiInputImplementationsDelegated,
+  uiHudImplementationsDelegated,
   markdownFilesChecked: markdownFiles.length,
   brokenMarkdownLinks
 };
@@ -212,9 +220,11 @@ assert.equal(versionConsistent, true, 'HTML, content registry and adventure modu
 assert.equal(legacyFoldersRemoved, true, 'Old flat js/ and css/ folders must not remain');
 assert.equal(legacyMonolithsRemoved, true, 'V8 content and V9 Adventure monoliths must be replaced by feature modules');
 assert.equal(worldModulesRendererIndependent, true, 'World modules must not import or reference Three.js');
-assert.equal(uiCompositionValid, true, 'Core must compose all UI feature factories');
+assert.equal(uiCompositionValid, true, 'Core must compose all UI feature factories including journal and trading screens');
 assert.equal(uiScreenImplementationsDelegated, true, 'Core must delegate screen and HUD rendering to UI modules');
-assert.equal(uiEventListenersDelegated, true, 'Keyboard, pointer, touch and gamepad listeners must be owned by the input system');\nassert.equal(uiInputImplementationsDelegated, true, 'Input event handlers must be implemented by the input feature module');\nassert.equal(uiHudImplementationsDelegated, true, 'HUD message, hotbar and stat rendering must be implemented by the HUD feature module');
+assert.equal(uiEventListenersDelegated, true, 'Keyboard, pointer, touch and gamepad listeners must be owned by the input system');
+assert.equal(uiInputImplementationsDelegated, true, 'Input event handlers must be implemented by the input feature module');
+assert.equal(uiHudImplementationsDelegated, true, 'HUD message, hotbar and stat rendering must be implemented by the HUD feature module');
 assert.deepEqual(brokenMarkdownLinks, [], 'All local Markdown links must resolve');
 
 const reportDir = path.join(root, 'docs/reports');

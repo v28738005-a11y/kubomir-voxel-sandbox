@@ -36,6 +36,8 @@ const checks = [
   ['syntax: UI inventory screen', '--check', 'src/ui/inventory-screen.js'],
   ['syntax: UI recipe book', '--check', 'src/ui/recipe-book.js'],
   ['syntax: UI input', '--check', 'src/ui/input.js'],
+  ['syntax: UI quest journal', '--check', 'src/ui/quest-journal.js'],
+  ['syntax: UI trading screen', '--check', 'src/ui/trading-screen.js'],
   ['syntax: UI module barrel', '--check', 'src/ui/index.js'],
   ['syntax: gameplay player', '--check', 'src/gameplay/player.js'],
   ['syntax: gameplay inventory', '--check', 'src/gameplay/inventory.js'],

@@ -575,3 +575,90 @@ test('HUD and inventory patch update existing DOM slot nodes instead of replacin
   expect(result.inventoryPreserved).toBe(true);
   expect(result.count).toBe(27);
 });
+
+
+test('quest journal factory renders story status, locked descriptions, rewards and progress summary', async ({ page }) => {
+  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  const result=await page.evaluate(async () => {
+    const {createQuestJournal}=await import(new URL('./src/ui/quest-journal.js',location.href).href);
+    document.body.innerHTML += '<div id="questList"></div><div id="journalHint"></div>';
+    const definitions={
+      shelter:{title:'Первое укрытие',desc:'Построй дом',target:10,reward:[[4,2]]},
+      warrior:{title:'Охотник',desc:'Победи моба',target:3,reward:[[5,1]]},
+      hero:{title:'Герой',desc:'Открой портал',target:1,reward:[[6,1]]}
+    };
+    const progress={
+      shelter:{s:'done',p:10},
+      warrior:{s:'active',p:2},
+      hero:{s:'locked',p:0}
+    };
+    const journal=createQuestJournal({
+      document,getElement:id=>document.getElementById(id),
+      questDefinitions:definitions,questStory:['shelter','warrior','hero'],
+      getQuestState:()=>progress,itemInfo:id=>({name:'item '+id})
+    });
+    const rendered=journal.render();
+    const rows=[...document.querySelectorAll('#questList .questRow')];
+    const value={
+      rendered,classes:rows.map(row=>row.className),
+      texts:rows.map(row=>row.textContent),
+      sections:[...document.querySelectorAll('#questList .questSec')].map(row=>row.textContent),
+      hint:document.getElementById('journalHint').textContent
+    };
+    journal.dispose();
+    return value;
+  });
+  expect(result.rendered).toBe(true);
+  expect(result.classes).toEqual(['questRow done','questRow active','questRow locked']);
+  expect(result.texts[0]).toContain('Награда: item 4 ×2');
+  expect(result.texts[1]).toContain('Прогресс: 2 / 3');
+  expect(result.texts[2]).toContain('???');
+  expect(result.texts[2]).not.toContain('Открой портал');
+  expect(result.sections).toEqual(['СЮЖЕТ','ЗАДАНИЯ ЖИТЕЛЕЙ']);
+  expect(result.hint).toContain('1 из 3');
+});
+
+test('trading screen factory owns standard exchange checks and custom trade actions', async ({ page }) => {
+  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  const result=await page.evaluate(async () => {
+    const {createTradingScreen}=await import(new URL('./src/ui/trading-screen.js',location.href).href);
+    document.body.innerHTML += '<div id="tradeList"></div>';
+    let state='trade',customActions=0;
+    const counts=new Map([[1,4],[9,1]]);
+    const messages=[],sounds=[];
+    const getCount=id=>counts.get(id)||0;
+    const rows=[
+      {label:'3 медных слитка → 1 железо',cost:1,costN:3,out:2,outN:1},
+      {label:'Редкий бартер',button:'Предложить',disabled:()=>getCount(9)<1,
+        action:()=>{customActions++;counts.set(9,0);}}
+    ];
+    const screen=createTradingScreen({
+      document,getElement:id=>document.getElementById(id),getState:()=>state,
+      getItemCount:getCount,canAddItem:()=>true,
+      consumeItem:(id,n)=>{if(getCount(id)<n)return false;counts.set(id,getCount(id)-n);return true;},
+      addItem:(id,n)=>counts.set(id,getCount(id)+n),
+      showMessage:value=>messages.push(value),onSound:(...args)=>sounds.push(args)
+    });
+    screen.render(rows);
+    const buttons=[...document.querySelectorAll('#tradeList button')];
+    const initialDisabled=buttons.map(button=>button.disabled);
+    buttons[0].click();
+    const afterStandard={cost:getCount(1),output:getCount(2),message:messages[0],sound:sounds[0]};
+    const customButton=document.querySelectorAll('#tradeList button')[1];
+    const customInitiallyEnabled=!customButton.disabled;
+    customButton.click();
+    const customAfter=customActions;
+    state='play';
+    screen.render(rows);
+    document.querySelector('#tradeList button').click();
+    const afterClosedState={cost:getCount(1),output:getCount(2)};
+    return {initialDisabled,afterStandard,customInitiallyEnabled,customAfter,afterClosedState};
+  });
+  expect(result.initialDisabled).toEqual([false,false]);
+  expect(result.afterStandard).toEqual({
+    cost:1,output:1,message:'Обмен выполнен',sound:['pop',.7,1.15]
+  });
+  expect(result.customInitiallyEnabled).toBe(true);
+  expect(result.customAfter).toBe(1);
+  expect(result.afterClosedState).toEqual({cost:1,output:1});
+});
