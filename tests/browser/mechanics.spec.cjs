@@ -77,7 +77,8 @@ test('Ender Pearl launcher tracks one projectile, consumes in survival and start
   expect(result.second).toBe(false);
   expect(result.snapshot.cooldown).toBe(1);
   expect(result.snapshot.projectileCount).toBe(1);
-  expect(result.snapshot.projectile).toMatchObject({enderPearl:true,vx:0,vy:1.1,vz:-15,age:0,stuck:0,own:true});
+  expect(result.snapshot.projectile).toMatchObject({enderPearl:true,vy:1.1,vz:-15,age:0,stuck:0,own:true});
+  expect(Math.abs(result.snapshot.projectile.vx)).toBeCloseTo(0,12);
   expect(result.snapshot.consumed).toBe(1);
   expect(result.snapshot.swings).toBe(1);
   expect(result.cooldownAfterSecond).toBe(1);
