@@ -22,6 +22,7 @@ python3 -m http.server 8000
 - `src/core/persistence.js` — проверка v11 payload/CRC32, резервные копии, IndexedDB и сериализованная очередь сохранений.
 - `src/content/` — числовые ID, каталоги и V8 installers/migrations.
 - `src/systems/adventure/` — Adventure V9: equipment, dungeon, event, exploration и persistence правила.
+- `src/systems/quests.js` — базовые сюжетные/деревенские задания, их прогресс и сериализация состояния; интерфейс журнала остаётся в `src/ui/quest-journal.js`.
 - `src/world/` — noise, deterministic chunk generation, structures, chunk storage и fluids. Модули мира не должны зависеть от Three.js или UI.
 - `src/rendering/` и `src/audio/` — графические и звуковые ресурсы, которые получают игровые зависимости через factories.
 - `src/gameplay/` — player physics/survival, inventory, interactions и fishing.
