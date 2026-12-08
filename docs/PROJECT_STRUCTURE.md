@@ -3,7 +3,7 @@
 ## Назначение каталогов
 
 - `src/world/` — seed-шум, генерация четырёх измерений, детерминированные структуры, chunk storage и жидкости; без зависимости от Three.js.
-- `src/core/` — состояние, совместимый API ядра, persistence queue (CRC32/backup/IndexedDB), и игровой координатор.
+- `src/core/` — состояние, совместимый API ядра, persistence queue (CRC32/backup/IndexedDB) и runtime coordinator. `core/game.js` пока также содержит тесно связанные игровые integration routines; это не тонкий композиционный файл.
 - `src/main.js` — native ESM composition root и упорядоченный bootstrap.
 - `src/content/core-registry.js` — базовые ID блоков, предметов и текстур. Числовые значения сохраняются как долговременный формат данных.
 - `src/content/catalog.js` — неизменяемые каталоги контента; `src/content/expansion/` — установка V8, миграции инвентарных ID и UI атласа.
@@ -101,3 +101,7 @@ node tests/run-all.cjs
 ## Разработка и проверка
 
 Каноническая инструкция для контрибьюторов находится в [docs/DEVELOPMENT.md](DEVELOPMENT.md). Она описывает границы модулей, правила неизменяемости ID/схемы сохранений, локальный запуск ESM без сборщика, проверки Playwright и политику обновления 36 SHA-256 golden cases.
+
+## Оставшаяся граница core coordinator
+
+Большинство устойчивых подсистем теперь принадлежат отдельным feature-модулям, но `src/core/game.js` остаётся крупной интеграционной closure: в текущем срезе около 4 449 строк и 278 локальных function declarations. В нём по-прежнему находятся некоторые игровые правила и stateful glue (например, часть quest/world-action flow и последовательность update/render). Это намеренно не объявляется завершённым извлечением в «тонкий coordinator». Дальнейшее сокращение следует проводить subsystem-by-subsystem с поведенческими тестами, не механическим перемещением функций.

@@ -556,13 +556,13 @@ git commit -m "docs: finalize Kubomir modular architecture"
 
 ## Final acceptance checklist
 
-- [ ] Eight numbered stages each ended with a green `npm run test:all` and bootable browser game.
-- [ ] World-generation fixture contains 36 real SHA-256 references from the original generator revision and all still match.
-- [ ] No regression test reads or extracts code from `src/core/game.js`.
-- [ ] Playwright smoke verifies load readiness, nine spawn chunks, center mesh, no WebGL context loss, Play enabled, and transition to `play`.
-- [ ] Content installer, Adventure facade, save queue, migration maps, numeric IDs and v11 schema are backward compatible.
-- [ ] `src/core/game.js` is only the core runtime coordinator.
-- [ ] Native ESM imports work on GitHub Pages without a bundler.
-- [ ] Three.js remains 0.160.0.
-- [ ] GitHub Actions CI and Pages deploy workflow pass.
-- [ ] A draft PR exists; `main` is not merged or modified automatically.
+- [x] Eight numbered stages each ended with a green `npm run test:all` and bootable browser game.
+- [x] World-generation fixture contains 36 real SHA-256 references from the original generator revision and all still match.
+- [x] No regression test reads or extracts code from `src/core/game.js`.
+- [x] Playwright smoke verifies load readiness, nine spawn chunks, center mesh, no WebGL context loss, Play enabled, and transition to `play`.
+- [x] Content installer, Adventure facade, save queue, migration maps, numeric IDs and v11 schema are backward compatible.
+- [ ] `src/core/game.js` is reduced to a thin runtime coordinator. Current remaining size is about 4,449 lines / 278 local function declarations; tightly coupled quest/world-action/update/render glue remains and is explicitly deferred to further behavior-tested extraction.
+- [x] Native ESM imports work on GitHub Pages without a bundler.
+- [x] Three.js remains 0.160.0.
+- [x] GitHub Actions push/PR CI and Pages PR build/artifact workflow pass; the production deploy job is main-only and was intentionally skipped on this PR.
+- [x] A draft PR exists; `main` is not merged or modified automatically.

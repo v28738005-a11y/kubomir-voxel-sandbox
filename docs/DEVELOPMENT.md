@@ -80,3 +80,7 @@ GitHub Pages workflow `.github/workflows/pages.yml` запускает тот ж
 `window.KubomirStartupAudit.snapshot()` используется smoke-тестом и сообщает готовность, число spawn chunks, наличие центрального mesh, состояние WebGL context и read-only каталог зарегистрированных mobs/bosses/models. `KubomirCoreState` и `KubomirBootstrapAudit` также остаются read-only диагностическими поверхностями. Временный `KubomirTestAPI` и `test-api=1` режим удалены; browser tests импортируют feature factories напрямую и создают изолированные fixtures.
 
 `tests/regression/test-no-source-scraping.cjs` запрещает regression tests читать или извлекать код из `src/core/game.js`. Тесты должны проверять наблюдаемое поведение или импортировать feature modules напрямую.
+
+## Оставшаяся работа по core coordinator
+
+`src/core/game.js` уже не владеет извлечёнными генерацией мира, atlas/icons, chunk meshing, audio, основными player/inventory/interactions factories, mob/projectile lifecycle, persistence queue или UI/input implementation. Однако это всё ещё крупная integration closure: на финальной проверке было около 4 449 строк и 278 локальных function declarations. Часть tightly-coupled quest/world-action/update/render glue и domain callbacks пока остаётся здесь. Не считайте файл тонким coordinator; дальнейшее извлечение должно идти отдельными feature-slices с тестами поведения и неизменностью save/ID контрактов.

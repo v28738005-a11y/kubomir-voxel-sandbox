@@ -8,6 +8,7 @@ const root = path.resolve(__dirname, '../..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const registry = fs.readFileSync(path.join(root, 'src/content/catalog.js'), 'utf8');
 const adventure = fs.readFileSync(path.join(root, 'src/systems/adventure/index.js'), 'utf8');
+const pagesWorkflow = fs.readFileSync(path.join(root, '.github/workflows/pages.yml'), 'utf8');
 const sourceVersion = (html.match(/Кубомир v([0-9.]+)/) || [])[1] || null;
 const registryVersion = (registry.match(/export const VERSION = '([0-9.]+)'/) || [])[1] || null;
 const adventureVersion = (adventure.match(/const VERSION = '([0-9.]+)'/) || [])[1] || null;
@@ -19,6 +20,10 @@ const missingLocalReferences = localReferences.filter((reference) => {
   const absolute = path.resolve(root, reference.slice(2));
   return !absolute.startsWith(root + path.sep) || !fs.existsSync(absolute);
 });
+
+const pagesPullRequestBuild = /pull_request:\s*\r?\n\s*branches:\s*\[main\]/.test(pagesWorkflow);
+const pagesDeployMainOnly = /deploy:\s*\r?\n\s*if:\s*github\.ref == 'refs\/heads\/main' && \(github\.event_name == 'push' \|\| github\.event_name == 'workflow_dispatch'\)/.test(pagesWorkflow);
+const pagesConcurrencyScoped = /group:\s*github-pages-\$\{\{\s*github\.ref\s*\}\}/.test(pagesWorkflow);
 
 const requiredPaths = [
   'src/main.js',
@@ -278,6 +283,9 @@ const report = {
   regressionSourceScrapingGuard,
   temporaryTestFacadeRemoved,
   temporaryFacadeReferences,
+  pagesPullRequestBuild,
+  pagesDeployMainOnly,
+  pagesConcurrencyScoped,
   audit: 'organized-source-tree',
   entry: 'index.html',
   localReferences,
@@ -309,6 +317,9 @@ assert.equal(versionConsistentWithPackage, true, 'package.json and release metad
 assert.equal(saveSchemaConsistent, true, 'core state and runtime must both preserve save schema 11');
 assert.equal(regressionSourceScrapingGuard.ok, true, 'Regression tests must not inspect src/core/game.js');
 assert.equal(temporaryTestFacadeRemoved,true,'The temporary KubomirTestAPI facade and test-api query mode must be absent');
+assert.equal(pagesPullRequestBuild,true,'Pages build must be validated on pull requests');
+assert.equal(pagesDeployMainOnly,true,'The Pages deploy job must only publish push/workflow_dispatch runs on main');
+assert.equal(pagesConcurrencyScoped,true,'PR Pages builds must not cancel a production main-branch deployment');
 assert.equal(correctScriptOrder, true, 'Only the native ESM main entrypoint may be referenced locally from HTML');
 assert.equal(correctModuleEntry, true, 'The single local entrypoint must use type=module');
 assert.equal(threeRemainsClassic, true, 'Three.js 0.160.0 must remain a classic CDN script before the ESM entrypoint');
@@ -337,6 +348,9 @@ console.log('Project structure audit passed:', {
   brokenImports: brokenImports.length,
   regressionSourceScrapingGuard: regressionSourceScrapingGuard.ok,
   temporaryTestFacadeRemoved,
+  pagesPullRequestBuild,
+  pagesDeployMainOnly,
+  pagesConcurrencyScoped,
   expectedPaths: requiredPaths.length,
   markdownFiles: markdownFiles.length,
   markdownLinks: brokenMarkdownLinks.length,
