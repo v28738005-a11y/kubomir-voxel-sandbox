@@ -10,6 +10,7 @@
 - `src/gameplay/` — player physics and survival, inventory/crafting/equipment, world interactions.
 - `src/entities/` — mob roster/AI routing, boss encounters, villager lifecycle and projectile GPU-resource ownership.
 - `src/systems/adventure/` — Adventure V9: оборудование и боевые расчёты, подземелья, мировые события, исследование и сохранение состояния.
+- `src/systems/quests.js` — базовая сюжетная и деревенская прогрессия: определения заданий, загрузка/снимок состояния, цепочки наград и сдача предметов. UI журнала остаётся в `src/ui/quest-journal.js`.
 - `assets/styles/` — таблицы стилей интерфейса.
 - `assets/reference/` — визуальные референсы, не загружаемые игровым рантаймом.
 - `tests/regression/` — тесты поведения, интеграции, генерации и совместимости сохранений.
@@ -52,6 +53,7 @@
 - `content/expansion/migrations.js` переводит только stack item IDs в старых сохранениях. Не менять миграции без отдельных фикстур и проверок.
 - `systems/adventure/dungeons.js` владеет данными 12 архетипов, выбором мест и строительством комплексов. Детерминированный алгоритм и legacy-поддержка сериализации должны сохраняться.
 - `systems/adventure/persistence.js` владеет Adventure snapshot/load, включая сохранение старых комплексов как `*:legacy`.
+- `systems/quests.js` владеет базовым прогрессом сюжетных и деревенских заданий; runtime side effects (инвентарь, опыт, сообщения и звук) передаются через callbacks.
 - Feature-модули получают зависимости через явный context и не импортируют координатор ядра.
 
 ## Правила размещения новых файлов
