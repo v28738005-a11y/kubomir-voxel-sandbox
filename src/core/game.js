@@ -14,7 +14,7 @@ import {
 } from '../rendering/index.js';
 import { createAudioSystem } from '../audio/audio.js';
 import { createPartBoxes } from '../rendering/block-geometry.js';
-import { createPlayerSystem, createInventorySystem, createInteractionSystem, createFishingSystem } from '../gameplay/index.js';
+import { createPlayerSystem, createInventorySystem, createInteractionSystem, createFishingSystem, createProgressionSystem } from '../gameplay/index.js';
 import { createMobSystem, createBossSystem, createVillagerSystem, createProjectileSystem, createPearlLauncher, isTargetVisible } from '../entities/index.js';
 import { createQuestSystem } from '../systems/quests.js';
 import { createHud, createInventoryScreen, createRecipeBook, createInputSystem, createQuestJournal, createTradingScreen, createCreativeCategoryFilter } from '../ui/index.js';
@@ -772,53 +772,7 @@ let difficulty=2;
 function diffMul(){return difficulty<=0?0:difficulty===1?.7:difficulty===3?1.35:1;}
 function diffDmg(base){return Math.max(1,Math.round(base*diffMul()));}
 function diffHostileCap(){return difficulty<=0?0:difficulty===1?8:difficulty===3?18:14;}
-/* v5 D: опыт и уровни */
-function xpToLevel(lv){return 7+lv*3;}
-function addXP(n){
-  if(!survival()||!n)return;
-  if(window.KubomirV9&&window.KubomirV9.onXpGained)window.KubomirV9.onXpGained(n);
-  P.xp+=n;
-  let up=0;
-  while(P.xp>=xpToLevel(P.level)){P.xp-=xpToLevel(P.level);P.level++;up++;}
-  if(up){
-    showMsg('Уровень '+P.level+'!');sfx('pop',.9,1.4);statDirty=true;
-    if(P.level>=5)unlockAch('level5');
-    // hero: уровень 8 + уже был в аду
-    questSystem.noteLevelUp(P.level,dimension);
-  }
-}
-function drinkPotion(it){
-  if(window.KubomirV9&&typeof window.KubomirV9.applyPotion==='function'&&window.KubomirV9.applyPotion(it)){
-    sfx('water',.6,1.2);return;
-  }
-  if(it.heal){P.hp=Math.min(20,P.hp+it.heal);statDirty=true;}
-  if(it.effect==='speed')P.effects.speed=it.durSec||45;
-  if(it.effect==='str')P.effects.str=it.durSec||45;
-  if(it.effect==='night')P.effects.night=it.durSec||90;
-  sfx('water',.6,1.2);showMsg(it.name);
-  unlockAch('potion');
-}
-/* v5.1: достижения */
-const ACH_DEF={
-  first_block:{title:'Первый блок',desc:'Сломайте любой блок'},
-  first_craft:{title:'Крафт',desc:'Скрафтите предмет'},
-  first_kill:{title:'Охотник',desc:'Убейте моба'},
-  fish:{title:'Рыбак',desc:'Поймайте что-нибудь на удочку'},
-  potion:{title:'Алхимик',desc:'Выпейте зелье'},
-  nether:{title:'В ад',desc:'Откройте портал в Нижний мир'},
-  level5:{title:'Опытный',desc:'Достигните 5 уровня'}
-};
-let achievements={};
-try{achievements=JSON.parse(localStorage.getItem('kubomir_ach')||'{}')||{};}catch(e){achievements={};}
 let achToastT=0;
-function unlockAch(id){
-  if(!ACH_DEF[id]||achievements[id])return;
-  achievements[id]=1;
-  try{localStorage.setItem('kubomir_ach',JSON.stringify(achievements));}catch(e){}
-  const el=$('achToast');
-  if(el){el.textContent='🏆 '+ACH_DEF[id].title+' — '+ACH_DEF[id].desc;el.classList.add('on');achToastT=4;}
-  sfx('pop',.9,1.5);
-}
 
 const questSystem=createQuestSystem({
   ID,IT,
@@ -838,6 +792,23 @@ const questSystem=createQuestSystem({
   markInventoryDirty:()=>{invDirty=true;},
   schedule:(callback,delay)=>setTimeout(callback,delay)
 });
+const progressionSystem=createProgressionSystem({
+  player:P,
+  isSurvival:()=>survival(),
+  getExtension:()=>window.KubomirV9,
+  showMessage:message=>showMsg(message),
+  playSound:(...args)=>sfx(...args),
+  markStatsDirty:()=>{statDirty=true;},
+  onLevelUp:level=>questSystem.noteLevelUp(level,dimension),
+  getStorage:()=>localStorage,
+  onAchievementUnlocked:definition=>{
+    const el=$('achToast');
+    if(el){el.textContent='🏆 '+definition.title+' — '+definition.desc;el.classList.add('on');achToastT=4;}
+  }
+});
+function addXP(amount){return progressionSystem.addExperience(amount);}
+function drinkPotion(item){return progressionSystem.drinkPotion(item);}
+function unlockAch(id){return progressionSystem.unlockAchievement(id);}
 const QUEST_DEF=questSystem.definitions;
 const QUEST_STORY=questSystem.story;
 let journalOpen=false;
