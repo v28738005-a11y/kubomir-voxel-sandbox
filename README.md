@@ -7,7 +7,7 @@
 > v12.3 — ревизия реального поведения: исправлены размещение станций и декора, алхимия, зачарования, ремонт, щит, лук, проклятия, награды и сохранение состояния. Все перечисленные сценарии проверяются автоматизированными runtime- и регрессионными тестами. Контент v11, редкий спавн структур и двухблочная кровать сохранены.
 
 Дополнение по производительности чанков: [docs/UPDATE-12.5.0-PERFORMANCE.md](docs/UPDATE-12.5.0-PERFORMANCE.md). Подробности релиза: [docs/UPDATE-12.5.0.md](docs/UPDATE-12.5.0.md), [docs/UPDATE-12.4.md](docs/UPDATE-12.4.md), [docs/UPDATE-12.3.md](docs/UPDATE-12.3.md), [docs/UPDATE-12.0.md](docs/UPDATE-12.0.md), [docs/UPDATE-11.0.md](docs/UPDATE-11.0.md) и [docs/DUNGEON_BLUEPRINTS_11.0.md](docs/DUNGEON_BLUEPRINTS_11.0.md).
-Карта каталогов, назначение модулей и правила добавления новых файлов: [docs/PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md).
+Карта каталогов, назначение модулей и правила добавления новых файлов: [docs/PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md). Правила разработки, тестирования и обновления baseline: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Модули игрока и сущностей размещены в `src/gameplay/` и `src/entities/`; persistence queue — в `src/core/persistence.js`. Рыбалка вынесена в отдельную подсистему `src/gameplay/fishing.js`. Журнал заданий и экран обмена выделены в `src/ui/quest-journal.js` и `src/ui/trading-screen.js`. Полёт стрел и TNT обслуживаются `src/entities/projectiles.js`. HUD, рюкзак, книга рецептов и управление вынесены в `src/ui/`.
 
 Модульная сборка браузерной voxel-игры на базе оригинального «Кубомир v7.0.11». Включает расширенный Верхний мир, Нижний мир с крупными структурами и два новых игровых измерения — Край и Эфир.
 
@@ -41,9 +41,41 @@ kubomir/
 │   ├── styles/main.css            # интерфейс и адаптивные панели
 │   └── reference/                 # референсы и концепт-арт
 ├── src/
-│   ├── core/game.js               # движок, мир, чанки, физика, рендер, сохранения
-│   ├── content/registries-expansion.js # реестры блоков, предметов, рецептов и биомов
-│   └── systems/adventure.js       # RPG, станции, алхимия, подземелья и события
+│   ├── main.js                    # native ESM composition root and ordered bootstrap
+│   ├── world/
+│   │   ├── index.js                # world subsystem public exports
+│   │   ├── noise.js                # seeded noise/hash primitives
+│   │   ├── generation.js           # four-dimension terrain and chunk generation
+│   │   ├── structures.js           # deterministic village/mine/ruin placement
+│   │   ├── chunks.js               # chunk keys, storage and block mutation
+│   │   └── fluids.js               # source-linked fluid flow and collection
+│   ├── rendering/
+│   │   ├── index.js                # renderer, atlas, icons and viewmodel exports
+│   │   ├── atlas.js                # procedural 32×32 tile atlas
+│   │   ├── icons.js                # block/item icons and icon audits
+│   │   ├── scene.js                # Three.js scene and chunk mesher factories
+│   │   └── hand.js                 # first-person hand and held-item viewmodel
+│   ├── audio/
+│   │   └── audio.js                # music, SFX and ambient/weather audio
+│   ├── core/
+│   │   ├── state.js               # stable app/world/player/UI/entity state slices
+│   │   ├── extension-api.js       # V8/V9 compatibility installation boundary
+│   │   └── game.js                # core runtime (being split in later stages)
+│   ├── content/
+│   │   ├── core-registry.js        # stable base block/item/texture IDs
+│   │   ├── catalog.js              # shared content catalogues
+│   │   └── expansion/
+│   │       ├── index.js            # V8 expansion installer (legacy facade)
+│   │       ├── migrations.js       # append-only save item-ID migrations
+│   │       └── codex-ui.js          # in-game content atlas UI
+│   └── systems/adventure/
+│       ├── index.js                # V9 Adventure installer (legacy facade)
+│       ├── equipment.js            # enchantment and combat calculations
+│       ├── dungeons.js              # deterministic placement and 12 blueprints
+│       ├── dungeon-data.js          # stable dungeon archetype catalog
+│       ├── events.js                # world events and caravan visuals
+│       ├── exploration.js           # wildlife, taming and map discovery
+│       └── persistence.js           # Adventure snapshot and load migration
 ├── tests/
 │   ├── regression/                # автоматические проверки механик и совместимости
 │   ├── tools/                     # диагностические дампы и аудит структуры
@@ -55,24 +87,33 @@ kubomir/
 
 ### Игровые модули и порядок загрузки
 
-`index.html` подключает скрипты в строгом порядке: сначала `src/content/registries-expansion.js` (реестры контента), затем `src/systems/adventure.js` (расширенные игровые системы), и последним `src/core/game.js` (инициализация движка). Не меняйте порядок без проверки зависимостей: модули используют общие глобальные реестры и точки интеграции.
+`index.html` загружает Three.js 0.160.0 как classic CDN script, затем одну локальную точку входа `<script type="module" src="./src/main.js">`. ESM bootstrap динамически импортирует `content/expansion/index.js`, затем `systems/adventure/index.js` и только после них — core runtime. Порядок проверяется Playwright smoke-тестом и статическим аудитом. Сборщик не нужен: браузер загружает модули напрямую с GitHub Pages или локального HTTP-сервера.
 
-- `src/core/game.js` — основной движок: `World`, чанки, физика, рендер, измерения, боссы, жители, кровати и сохранения.
-- `src/content/registries-expansion.js` — новые ID блоков и предметов, рецепты, биомы, текстурные данные и расширенная генерация.
-- `src/systems/adventure.js` — зачарования, зелья, рабочие станции, 12 комплексов, события мира, карта, бестиарий, фауна и репутация поселений.
+- `src/main.js` — composition root: создаёт состояние, импортирует расширения в строгом порядке и явно запускает runtime.
+- `src/core/state.js` — стабильные срезы состояния приложения, мира, игрока, UI и сущностей.
+- `src/core/extension-api.js` — контролируемая совместимая граница для существующих V8/V9 installers.
+- `src/world/` — seeded noise, terrain generation for all four dimensions, deterministic structure placement, chunk storage/mutation and fluid-flow state. The browser runtime composes these factories through `core/game.js`.
+- `src/core/game.js` — runtime coordinator for gameplay, rendering, entities, saves and startup.
+- `src/content/core-registry.js` — стабильные базовые ID блоков, предметов и текстур, извлечённые без перенумерации.
+- `src/content/catalog.js` и `src/content/expansion/` — каталоги, V8-регистрация, миграции ID сохранений и UI атласа.
+- `src/systems/adventure/index.js` — совместимый V9 installer; специализированная логика находится в `equipment.js`, `dungeons.js`, `events.js`, `exploration.js` и `persistence.js`.
+- `src/systems/quests.js` — базовые сюжетные и деревенские задания, прогресс, сохранение и награды; экран журнала находится в `src/ui/quest-journal.js`.
+- `src/gameplay/progression.js` — опыт, уровни, зелья и достижения.
 - `assets/styles/main.css` — стили игрового интерфейса.
 - `assets/reference/dungeon-concept-sheet.png` — визуальный концепт-лист двенадцати подземелий.
 - `docs/reports/` — машинно-читаемые результаты проверок; исходные тесты находятся отдельно в `tests/`.
 
 ### Тесты
 
-Из корня проекта запустите полный набор одной командой:
+Для полного набора Node-регрессий и Chromium browser tests установите dev-зависимости и запустите:
 
 ```bash
-node tests/run-all.cjs
+npm ci
+npx playwright install --with-deps chromium
+npm run test:all
 ```
 
-Отдельные сценарии находятся в `tests/regression/`: runtime-проверка станций, зелий и зачарований, регрессия контента, генерация подземелий, порталы, рыбалка, жидкости, кровати и миграция сохранений. Диагностические скрипты для выгрузки реестров находятся в `tests/tools/`.
+Только Node-проверки можно выполнить командой `npm run test:unit`; браузерные — `npm run test:browser`. Сама игра по-прежнему запускается статическим HTTP-сервером без npm install и сборщика.
 
 ## Исходная контентная база v8.5.4
 
@@ -223,7 +264,7 @@ node tests/run-all.cjs
 
 ## Обновление v9.0.0 — Живые приключения
 
-Подключён модуль `src/systems/adventure.js`: зачарования и зелья влияют на реальные расчёты; рабочие станции получают интерфейсы и расходуемые рецепты; добавлены карта, бестиарий, атлас биомов, приключенческие подземелья в четырёх измерениях, новые существа, мировые события и эндгейм-реликвии. Старые ID блоков и предметов не перенумеровывались.
+Подключён модуль `src/systems/adventure/index.js`: зачарования и зелья влияют на реальные расчёты; рабочие станции получают интерфейсы и расходуемые рецепты; добавлены карта, бестиарий, атлас биомов, приключенческие подземелья в четырёх измерениях, новые существа, мировые события и эндгейм-реликвии. Старые ID блоков и предметов не перенумеровывались.
 
 Подробности: [docs/UPDATE-9.0.md](docs/UPDATE-9.0.md).
 
@@ -238,4 +279,13 @@ node tests/run-all.cjs
 
 ## Проверки и публикация
 
-При каждом push в `main` GitHub Actions запускает регрессионный набор `node tests/run-all.cjs`; публикация GitHub Pages выполняется только после успешного прохождения тестов.
+Требуется Node.js 20 или новее. Основные команды:
+
+- `npm ci` — установка зафиксированных dev-зависимостей.
+- `npm run test:unit` — синтаксические проверки ESM, Node-регрессии и архитектурный аудит.
+- `npm run test:browser` — браузерные проверки Playwright (после `npx playwright install chromium`).
+- `npm run test:all` — полный quality gate, используемый GitHub Actions и Pages.
+
+Локальный запуск без сборщика: `python3 -m http.server 8000`, затем открыть `http://localhost:8000`. Используйте HTTP, а не `file://`, чтобы native ESM imports работали корректно. Three.js 0.160.0 остаётся classic CDN script; локальные модули загружаются напрямую.
+
+Публикация GitHub Pages запускает `npm run test:all` до загрузки статического артефакта. Подробные правила разработки и обновления golden fixture: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
