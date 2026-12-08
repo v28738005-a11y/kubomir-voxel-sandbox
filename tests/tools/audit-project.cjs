@@ -175,6 +175,7 @@ for(const file of codeFiles){
 
 const packageJson=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
 const coreStateSource=fs.readFileSync(path.join(root,'src/core/state.js'),'utf8');
+const coreGameSource=fs.readFileSync(path.join(root,'src/core/game.js'),'utf8');
 const packageVersion=packageJson.version||null;
 const stateSaveSchema=Number((coreStateSource.match(/DEFAULT_SAVE_SCHEMA\s*=\s*(\d+)/)||[])[1]);
 const gameSaveSchema=Number((coreGameSource.match(/SAVE_SCHEMA\s*=\s*(\d+)/)||[])[1]);
@@ -197,7 +198,6 @@ const regressionSourceScrapingGuard=(()=>{
   return {ok:violations.length===0,violations};
 })();
 
-const coreGameSource = fs.readFileSync(path.join(root, 'src/core/game.js'), 'utf8');
 const uiCompositionValid = [
   /createHud\s*\(/,
   /createInventoryScreen\s*\(/,

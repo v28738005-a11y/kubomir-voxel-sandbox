@@ -20,10 +20,8 @@ test('world generation remains byte-for-byte stable across seeds, dimensions and
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
 
-  await page.goto('/?test-api=1', { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => {
-    return typeof window.KubomirTestAPI?.generateChunkSnapshot === 'function';
-  }, null, { timeout: 15_000 });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.KubomirStartupAudit?.snapshot?.().ready === true && !!window.KubomirCoreState?.world?.instance, null, { timeout: 90_000 });
 
   const fixtureExists = fs.existsSync(FIXTURE_PATH);
   const fixture = fixtureExists
@@ -44,15 +42,30 @@ test('world generation remains byte-for-byte stable across seeds, dimensions and
   for (const seed of SEEDS) {
     for (const dimension of DIMENSIONS) {
       for (const [cx, cz] of CHUNK_COORDINATES) {
-        const snapshot = await page.evaluate(
-          input => window.KubomirTestAPI.generateChunkSnapshot(
-            input.seed,
-            input.dimension,
-            input.cx,
-            input.cz
-          ),
-          { seed, dimension, cx, cz }
-        );
+        const snapshot = await page.evaluate(input => {
+          const activeWorld=window.KubomirCoreState.world.instance;
+          const world=new activeWorld.constructor(input.seed,input.dimension);
+          const chunk=world.genChunk(input.cx,input.cz);
+          const entriesForChunk=map=>Array.from(map.entries())
+            .filter(([key])=>{
+              const parts=String(key).split(',');
+              if(parts.length<3)return false;
+              const x=Number(parts[0]),z=Number(parts[2]);
+              return Number.isInteger(x)&&Number.isInteger(z)&&
+                (x>>4)===input.cx&&(z>>4)===input.cz;
+            })
+            .sort(([a],[b])=>String(a).localeCompare(String(b)))
+            .map(([key,value])=>[String(key),value]);
+          const jsonSafe=value=>JSON.parse(JSON.stringify(value));
+          return {
+            seed:world.seed,dimension:world.dimension,cx:input.cx,cz:input.cz,
+            blocks:Array.from(chunk.d),top:Array.from(chunk.top),
+            lights:chunk.lights.map(light=>light.slice()),
+            tiles:jsonSafe(entriesForChunk(world.tiles)),
+            crops:jsonSafe(entriesForChunk(world.crops)),
+            flows:jsonSafe(entriesForChunk(world.flows))
+          };
+        },{seed,dimension,cx,cz});
         const actualHash = crypto
           .createHash('sha256')
           .update(JSON.stringify(snapshot))
@@ -89,8 +102,8 @@ test('world generation remains byte-for-byte stable across seeds, dimensions and
 
 test('world feature modules are importable and seeded chunk snapshots are order-independent', async ({ page }) => {
   test.setTimeout(180_000);
-  await page.goto('/?test-api=1', { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => typeof window.KubomirTestAPI?.generateChunkSnapshot === 'function');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.KubomirStartupAudit?.snapshot?.().ready === true && !!window.KubomirCoreState?.world?.instance, null, { timeout: 90_000 });
 
   const modules = await page.evaluate(async () => {
     const world = await import(new URL('./src/world/index.js', location.href).href);
@@ -117,7 +130,14 @@ test('world feature modules are importable and seeded chunk snapshots are order-
   expect(Number.isFinite(modules.noiseSample)).toBe(true);
   expect(Number.isFinite(modules.hashSample)).toBe(true);
 
-  const descriptors = await page.evaluate(() => window.KubomirTestAPI.worldMethodDescriptors());
+  const descriptors = await page.evaluate(() => {
+    const prototype=window.KubomirCoreState.world.instance.constructor.prototype;
+    return ['genChunk','get','loaded','mark','setBlock','raycast','villagePlan','minePlan','paintStructures']
+      .map(name=>{
+        const descriptor=Object.getOwnPropertyDescriptor(prototype,name);
+        return {name,exists:!!descriptor,enumerable:descriptor?descriptor.enumerable:null};
+      });
+  });
   expect(descriptors).not.toBeNull();
   expect(descriptors).toHaveLength(9);
   expect(descriptors.every(method => method.exists && method.enumerable === false)).toBe(true);
@@ -128,10 +148,30 @@ test('world feature modules are importable and seeded chunk snapshots are order-
     { seed:123456789, dimension:'nether', cx:12, cz:-7 },
     { seed:1, dimension:'aether', cx:-41, cz:29 }
   ];
-  const generate = input => page.evaluate(
-    value => window.KubomirTestAPI.generateChunkSnapshot(value.seed, value.dimension, value.cx, value.cz),
-    input
-  );
+  const generate = input => page.evaluate(value => {
+    const activeWorld=window.KubomirCoreState.world.instance;
+    const world=new activeWorld.constructor(value.seed,value.dimension);
+    const chunk=world.genChunk(value.cx,value.cz);
+    const entriesForChunk=map=>Array.from(map.entries())
+      .filter(([key])=>{
+        const parts=String(key).split(',');
+        if(parts.length<3)return false;
+        const x=Number(parts[0]),z=Number(parts[2]);
+        return Number.isInteger(x)&&Number.isInteger(z)&&
+          (x>>4)===value.cx&&(z>>4)===value.cz;
+      })
+      .sort(([a],[b])=>String(a).localeCompare(String(b)))
+      .map(([key,item])=>[String(key),item]);
+    const jsonSafe=item=>JSON.parse(JSON.stringify(item));
+    return {
+      seed:world.seed,dimension:world.dimension,cx:value.cx,cz:value.cz,
+      blocks:Array.from(chunk.d),top:Array.from(chunk.top),
+      lights:chunk.lights.map(light=>light.slice()),
+      tiles:jsonSafe(entriesForChunk(world.tiles)),
+      crops:jsonSafe(entriesForChunk(world.crops)),
+      flows:jsonSafe(entriesForChunk(world.flows))
+    };
+  },input);
   const firstPass = [];
   for (const input of inputs) firstPass.push(await generate(input));
   const secondPass = [];
