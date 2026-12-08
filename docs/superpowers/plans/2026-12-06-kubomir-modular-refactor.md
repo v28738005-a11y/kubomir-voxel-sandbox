@@ -478,33 +478,36 @@ git commit -m "refactor: split gameplay and entity systems"
 - `createInputSystem(deps)` returns `{ attach, detach, update, setMode }`.
 - `core/game.js` coordinates system construction, lifecycle, save/load orchestration and frame scheduling; it does not own detailed UI/event-handler implementations.
 
-- [ ] **Step 1: Write failing UI behavior tests.** Verify menu/pause/inventory/book state transitions, keyboard/touch/gamepad bindings, DOM ID preservation, hotbar slot updates, recipe filtering and Escape/pointer-lock behavior.
-- [ ] **Step 2: Run tests and verify failure before extraction.**
+- [x] **Step 1: Write failing UI behavior tests.** Verify menu/pause/inventory/book state transitions, keyboard/touch/gamepad bindings, DOM ID preservation, hotbar slot updates, recipe filtering and Escape/pointer-lock behavior.
+- [x] **Step 2: Run tests and verify failure before extraction.**
 
 Run: `npx playwright test tests/browser/ui.spec.cjs`  
 Expected: FAIL because the UI modules do not exist.
 
-- [ ] **Step 3: Extract HUD and hotbar.** Retain exact DOM IDs, classes, status/live-region semantics and existing CSS contract.
-- [ ] **Step 4: Extract inventory, slot operations and character preview.** Preserve crafting recipe output, shift-click, stack merging and dirty-slot update behavior.
-- [ ] **Step 5: Extract recipe book/catalogue and input.** Preserve all key mappings, pointer/touch/gamepad controls and modal transitions.
-- [ ] **Step 6: Remove moved implementations from `core/game.js`.** Keep only factory composition, lifecycle, frame scheduler and runtime state wiring.
-- [ ] **Step 7: Add a size/ownership architecture assertion.** Ensure `core/game.js` no longer declares moved subsystem implementations and exports only the runtime coordinator; do not enforce arbitrary line-count limits.
-- [ ] **Step 8: Run focused UI tests.**
+- [x] **Step 3: Extract HUD and hotbar.** Retain exact DOM IDs, classes, status/live-region semantics and existing CSS contract.
+- [x] **Step 4: Extract inventory, slot operations and character preview.** Preserve crafting recipe output, shift-click, stack merging and dirty-slot update behavior.
+- [x] **Step 5: Extract recipe book/catalogue and input.** Preserve all key mappings, pointer/touch/gamepad controls and modal transitions.
+- [x] **Step 6: Remove moved implementations from `core/game.js`.** Keep only factory composition, lifecycle, frame scheduler and runtime state wiring.
+- [x] **Step 7: Add a size/ownership architecture assertion.** Ensure `core/game.js` no longer declares moved subsystem implementations and exports only the runtime coordinator; do not enforce arbitrary line-count limits.
+- [x] **Step 8: Run focused UI tests.**
 
 Run: `npx playwright test tests/browser/ui.spec.cjs tests/browser/game-smoke.spec.cjs`  
 Expected: PASS; all original screens and controls work.
 
-- [ ] **Step 9: Run Stage 7 gate.**
+- [x] **Step 9: Run Stage 7 gate.**
 
 Run: `npm run test:all`  
 Expected: all tests pass and all world hashes remain unchanged.
 
-- [ ] **Step 10: Commit Stage 7.**
+- [x] **Step 10: Commit Stage 7.** The UI module extraction and integration are recorded on the refactor branch; the final verified UI slice is commit `7fa5711ecb22b55ab8d0ae53bd9ab0ebd48baac9`.
 
 ```bash
 git add src tests
 git commit -m "refactor: split UI and slim game coordinator"
 ```
+
+
+**Verification:** GitHub Actions run `48085559478` passed on `7fa5711ecb22b55ab8d0ae53bd9ab0ebd48baac9`: `npm run test:all` passed all Node syntax/regression/hygiene checks and project architecture audit; Playwright **64/64** passed, including menu/pause, HUD/hotbar, recipe search, inventory gestures, keyboard, touch, gamepad, pointer-lock, journal/trading screens and the unchanged 36-case world-generation baseline.
 
 ### Task 10: Stage 8 — Finish documentation, CI and migration cleanup
 

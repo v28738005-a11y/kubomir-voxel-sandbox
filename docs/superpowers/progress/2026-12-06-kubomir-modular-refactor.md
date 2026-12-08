@@ -68,8 +68,12 @@ Working branch: `refactor/modular-architecture`
 - Boundary note for Stage 7: `game.js` still coordinates DOM inventory rendering, recipe-grid interactions, HUD and keyboard/touch/gamepad listeners. Those remain intentionally assigned to the next UI extraction stage; the current gameplay/entity factories do not own DOM markup.
 
 
-## Stage 7 / Task 9 — in progress
-- Added initial native ESM UI factories: `ui/hud.js`, `ui/inventory-screen.js`, `ui/recipe-book.js` and `ui/input.js`, with a barrel export in `ui/index.js`.
-- Connected `core/game.js` to the factories. HUD/hotbar, inventory/creative/chest/furnace screen DOM, crafting-grid gestures, recipe-book rendering/filtering and keyboard/pointer/touch/gamepad listeners now delegate through UI modules; game state and gameplay actions are injected by getters/callbacks.
-- Added a first browser suite covering preserved hotbar/stat IDs, Russian recipe search, inventory open/close + grid/cursor return, and keyboard/wheel/modal-input lifecycle. Node module-boundary and project-structure checks were updated.
-- Next: run the full workflow, repair integration issues exposed by startup/UI behavior tests, then add stronger keyboard/gamepad/pointer-lock and inventory DOM-preservation assertions before closing Stage 7.
+## Stage 7 / Task 9 — complete
+- Added native ESM UI factories in `src/ui/`: `hud.js`, `inventory-screen.js`, `recipe-book.js`, `input.js`, plus `quest-journal.js` and `trading-screen.js`; exported through `ui/index.js`.
+- Integrated the factories into `core/game.js` with injected getters/callbacks. HUD/hotbar, inventory/creative/chest/furnace screens, cursor and crafting-grid gestures, recipe-book rendering/filtering, quest journal and trading DOM now delegate to UI modules. Keyboard, wheel, pointer-lock, mouse, touch joystick/buttons and Gamepad API listeners are owned by the input module.
+- Preserved DOM IDs/classes and CSS contracts; inventory/HUD patching updates existing nodes rather than replacing them. Gameplay and quest/trading actions remain callbacks so UI modules do not take ownership of game rules or save serialization.
+- Extended browser coverage for hotbar/stat/status output, Russian recipe search, split/merge/shift-click, 36 inventory cells, cursor and crafting-grid return, Escape/modal transitions, keyboard and wheel mapping, gamepad axes/buttons/Start, touch controls/joystick/touch-look, pointer-lock acquire/loss/error, debug and journal/trading actions, and DOM-node identity.
+- Project audit now verifies UI composition, screen/HUD delegation, and ownership of keyboard/pointer/touch/gamepad event listeners; syntax and folder checks include every UI module.
+- Final verification: GitHub Actions run `48085559478` passed on commit `7fa5711ecb22b55ab8d0ae53bd9ab0ebd48baac9`. All Node syntax/regression/hygiene checks and the project architecture audit passed; Playwright **64/64** passed. The existing 36 world-generation golden cases remained unchanged.
+- Boundary: core retains state transitions, save/load orchestration, game-loop coordination and thin API adapters; detailed DOM rendering and input event handling live in UI feature modules.
+
