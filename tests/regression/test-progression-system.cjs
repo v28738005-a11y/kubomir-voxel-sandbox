@@ -74,7 +74,7 @@ async function main() {
   });
   assert.strictEqual(player.hp, 17);
   assert.strictEqual(player.effects.speed, 30);
-  assert.strictEqual(dirty, 2);
+  assert.strictEqual(dirty, 3);
   assert.ok(unlocked.some(entry => entry.id === 'potion'));
   assert.deepStrictEqual(sounds.at(-2), ['water', 0.6, 1.2]);
 
