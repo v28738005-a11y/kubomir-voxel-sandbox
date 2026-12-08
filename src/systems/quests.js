@@ -289,13 +289,15 @@ export function createQuestSystem(context = {}) {
   function noteLevelUp(level, dimension) {
     const hero = questState.hero;
     if ((level | 0) < 8 || !hero || hero.s !== 'active') return false;
+    hero._level8 = true;
     return setProgress('hero', hero._nether || dimension === 'nether' ? 2 : 1);
   }
 
   function noteDimensionVisit(dimension, level) {
     if (dimension === 'nether' && questState.hero && questState.hero.s === 'active') {
-      questState.hero._nether = 1;
-      setProgress('hero', (level | 0) >= 8 ? 2 : 1);
+      const hero = questState.hero;
+      hero._nether = true;
+      return setProgress('hero', hero._level8 || (level | 0) >= 8 ? 2 : 1);
     }
     if (dimension === 'end') {
       progress('end_portal', 1);
