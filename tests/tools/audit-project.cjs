@@ -49,6 +49,7 @@ const requiredPaths = [
   'src/gameplay/inventory.js',
   'src/gameplay/interactions.js',
   'src/gameplay/fishing.js',
+  'src/gameplay/progression.js',
   'src/entities/index.js',
   'src/entities/mobs.js',
   'src/entities/bosses.js',
