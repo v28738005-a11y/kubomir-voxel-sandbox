@@ -348,6 +348,11 @@ test('inventory screen opens, renders 36 storage cells and returns cursor/craft-
       closeBook(){},isBookOpen:()=>false
     });
     screen.open('inv');
+    const stableMainSlot=document.querySelector('#invMain .s');
+    inv[9].n=5;
+    screen.patch(false);
+    const domPatchPreserved=stableMainSlot===document.querySelector('#invMain .s')&&
+      stableMainSlot._slotRef.get().n===5;
     const openSnapshot={
       state,mode:uiMode,mainSlots:document.getElementById('invMain').children.length,
       hotSlots:document.getElementById('invHot').children.length,
@@ -357,7 +362,8 @@ test('inventory screen opens, renders 36 storage cells and returns cursor/craft-
     return {
       openSnapshot,state,mode:uiMode,cursor,
       craft:grid.map(stack=>stack&&stack.id),dirty,shown,hidden,opened,breaking,
-      panelHidden:document.getElementById('inv').classList.contains('hidden')
+      panelHidden:document.getElementById('inv').classList.contains('hidden'),
+      domPatchPreserved
     };
   });
   expect(result.openSnapshot).toMatchObject({state:'inv',mode:'inv',mainSlots:27,hotSlots:9,craftSlots:10});
@@ -370,6 +376,7 @@ test('inventory screen opens, renders 36 storage cells and returns cursor/craft-
   expect(result.opened).toBe(1);
   expect(result.breaking).toBe(false);
   expect(result.panelHidden).toBe(true);
+  expect(result.domPatchPreserved).toBe(true);
 });
 
 test('input system routes keyboard, hotbar wheel and modal Escape bindings, and detaches cleanly', async ({ page }) => {
@@ -411,4 +418,160 @@ test('input system routes keyboard, hotbar wheel and modal Escape bindings, and 
   });
   expect(result.afterDetach).toBe(1);
   expect(result.snapshot.attached).toBe(false);
+});
+
+
+test('input system handles pointer-lock acquire, loss and error fallback without leaking listeners', async ({ page }) => {
+  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  const result=await page.evaluate(async () => {
+    const {createInputSystem}=await import(new URL('./src/ui/input.js',location.href).href);
+    const canvas=document.createElement('canvas');
+    document.body.appendChild(canvas);
+    let locked=null,dragMode=false,state='play',pauses=0;
+    const transitions=[];
+    Object.defineProperty(document,'pointerLockElement',{
+      configurable:true,
+      get:()=>locked
+    });
+    canvas.requestPointerLock=()=>Promise.reject(new Error('Synthetic pointer-lock denial'));
+    const input=createInputSystem({
+      window,document,getCanvas:()=>canvas,getState:()=>state,
+      getPlayer:()=>({yaw:0,pitch:0,fly:false}),
+      getDragMode:()=>dragMode,setDragMode:value=>{dragMode=value;},
+      isTouch:()=>false,pauseGame:()=>{pauses++;state='pause';},
+      onPointerLockChanged:value=>transitions.push(value)
+    });
+    input.attach();
+    input.lockPointer();
+    await Promise.resolve();
+    await Promise.resolve();
+    const rejectedRequestFallback=dragMode;
+    document.dispatchEvent(new Event('pointerlockerror'));
+    const errorFallback=dragMode;
+    locked=canvas;
+    document.dispatchEvent(new Event('pointerlockchange'));
+    const acquired={dragMode,state};
+    locked=null;
+    document.dispatchEvent(new Event('pointerlockchange'));
+    const lost={dragMode,state,pauses};
+    input.detach();
+    const snapshot=input.snapshot();
+    return {rejectedRequestFallback,errorFallback,acquired,lost,transitions,snapshot};
+  });
+  expect(result.rejectedRequestFallback).toBe(true);
+  expect(result.errorFallback).toBe(true);
+  expect(result.acquired).toEqual({dragMode:false,state:'play'});
+  expect(result.lost).toEqual({dragMode:false,state:'pause',pauses:1});
+  expect(result.transitions).toEqual([true,false]);
+  expect(result.snapshot.attached).toBe(false);
+});
+
+test('keyboard bindings route journal, drop, offhand, creative flight, hotbar and debug actions', async ({ page }) => {
+  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  const result=await page.evaluate(async () => {
+    const {createInputSystem}=await import(new URL('./src/ui/input.js',location.href).href);
+    const keys={},move={x:0,y:0},player={yaw:0,pitch:0,fly:false};
+    let state='play',journal=false,slot=-1,drop=null,swaps=0,flyChanges=0,debugChanges=[];
+    const input=createInputSystem({
+      window,document,getCanvas:()=>null,getState:()=>state,getPlayer:()=>player,
+      keys,move,isTouch:()=>false,isSurvival:()=>false,
+      getJournalOpen:()=>journal,getDebugOn:()=>debugChanges.length>0,
+      openJournal:()=>{journal=true;state='journal';},
+      closeJournal:()=>{journal=false;state='play';},
+      dropHeld:shift=>{drop=shift;},swapOffhand:()=>swaps++,
+      selectSlot:value=>{slot=value;},
+      setFly:value=>{player.fly=value;flyChanges++;},
+      setDebugOn:value=>{debugChanges.push(value);},
+      onDebug:value=>debugChanges.push(value)
+    });
+    input.attach();
+    const press=(code,options={})=>{
+      window.dispatchEvent(new KeyboardEvent('keydown',{code,bubbles:true,...options}));
+      window.dispatchEvent(new KeyboardEvent('keyup',{code,bubbles:true}));
+    };
+    press('KeyJ');
+    const journalOpened={journal,state};
+    press('Escape');
+    press('KeyQ',{shiftKey:true});
+    press('KeyX');
+    press('Digit8');
+    press('KeyF');
+    press('F3');
+    input.detach();
+    return {
+      journalOpened,journalClosed:!journal,state,drop,swaps,slot,
+      fly:player.fly,flyChanges,debugChanges
+    };
+  });
+  expect(result.journalOpened).toEqual({journal:true,state:'journal'});
+  expect(result.journalClosed).toBe(true);
+  expect(result.state).toBe('play');
+  expect(result.drop).toBe(true);
+  expect(result.swaps).toBe(1);
+  expect(result.slot).toBe(7);
+  expect(result.fly).toBe(true);
+  expect(result.flyChanges).toBe(1);
+  expect(result.debugChanges).toEqual([true,true]);
+});
+
+test('HUD and inventory patch update existing DOM slot nodes instead of replacing them', async ({ page }) => {
+  await page.goto('/?test-api=1', {waitUntil:'domcontentloaded'});
+  const result=await page.evaluate(async () => {
+    const [{createHud},{createInventoryScreen}]=await Promise.all([
+      import(new URL('./src/ui/hud.js',location.href).href),
+      import(new URL('./src/ui/inventory-screen.js',location.href).href)
+    ]);
+    document.body.innerHTML += '<div id="hud"><div id="hotbar"></div><div id="xpBar"></div></div><div id="blockName"></div><div id="fxBar"></div><div id="fishBar"><i id="fishHint"></i></div><div id="stats"></div><div id="hearts"></div><div id="food"></div><div id="armorBar"></div><div id="air"></div><div id="inv" class="hidden"><h2 id="invTitle"></h2><div id="invName"></div><div id="invTop"></div><div id="secMain"></div><div id="invMain"></div><div id="invHot"></div></div><div id="cursor" class="hidden"></div>';
+    const inventory=new Array(36).fill(null),armor=[null,null,null,null],offhand=[null];
+    inventory[0]={id:1,n:2,d:0};inventory[9]={id:2,n:3,d:0};
+    const player={hp:20,food:20,air:10,level:0,xp:0,effects:{}};
+    const hud=createHud({
+      document,getElement:id=>document.getElementById(id),
+      getPlayer:()=>player,getInventory:()=>inventory,getSelectedSlot:()=>0,
+      getInfoName:id=>'item '+id,getItemMeta:()=>null,isBlockItem:()=>true,
+      iconFor:()=>({toDataURL:()=>'data:image/png;base64,AA=='}),
+      hudAssets:{h0:'h0',h1:'h1',h2:'h2',f0:'f0',f1:'f1',f2:'f2',a0:'a0',a1:'a1',air:'air'},
+      isSurvival:()=>true,getArmorDefense:()=>0,xpToLevel:()=>10
+    });
+    hud.buildHotbar();
+    const hotbarNode=document.querySelector('#hotbar .slot');
+    inventory[0].n=4;
+    hud.buildHotbar();
+    const hotbarPreserved=hotbarNode===document.querySelector('#hotbar .slot');
+    let state='play',mode='inv',cursor=null;
+    const grid=new Array(9).fill(null);
+    const screen=createInventoryScreen({
+      document,getElement:id=>document.getElementById(id),
+      getState:()=>state,setState:value=>{state=value;},
+      getUiMode:()=>mode,setUiMode:value=>{mode=value;},
+      getFurnKey:()=>null,setFurnKey(){},
+      getInventory:()=>inventory,getArmor:()=>armor,getOffhand:()=>offhand,
+      getCraftingGrid:()=>grid,getCursor:()=>cursor,setCursor:value=>{cursor=value;},
+      getSelectedSlot:()=>0,getHalfMode:()=>false,getLastPointer:()=>({x:0,y:0}),setLastPointer(){},
+      getCreativeTab:()=>'all',setCreativeTab(){},getPlayer:()=>player,
+      IDs:{TORCH:1},ITEM_IDS:{},items:{},definitions:[null,{}],itemCount:3,
+      isTouch:()=>false,isSurvival:()=>true,isBlockItem:()=>true,
+      stackMax:()=>64,itemMeta:()=>null,armorDefense:()=>0,itemName:id=>'item '+id,
+      makeIcon:id=>{const el=document.createElement('span');el.dataset.icon=id;return el;},
+      decorate:(el,stack)=>{if(stack)el.appendChild(document.createElement('i'));},
+      updateSlotElement:(el,stack)=>{el.innerHTML='';if(stack)el.appendChild(document.createElement('i'));},
+      buildHotbar:hud.buildHotbar,addItem:()=>0,spawnItem(){},showMessage(){},showScreen:(id,on)=>document.getElementById(id)?.classList.toggle('hidden',!on),
+      lockPointer(){},useEnd(){},clearMovement(){},clearKeys(){},setBreaking(){},
+      selectSlot(){},markInventoryDirty(){},markHotbarDirty(){},getChest:()=>({slots:[]}),getTile:()=>({}),
+      fuelValue:()=>0,creativeCategoryMatches:()=>true,matchRecipe:()=>null,hasItemRoom:()=>true,
+      unlockAchievement(){},onQuestProgress(){},closeBook(){},isBookOpen:()=>false
+    });
+    screen.open('inv');
+    const inventoryNode=document.querySelector('#invMain .s');
+    inventory[9].n=6;
+    screen.patch(false);
+    const inventoryPreserved=inventoryNode===document.querySelector('#invMain .s')&&inventoryNode._slotRef.get().n===6;
+    const count=document.querySelectorAll('#invMain .s').length;
+    screen.close();
+    hud.dispose();screen.dispose();
+    return {hotbarPreserved,inventoryPreserved,count};
+  });
+  expect(result.hotbarPreserved).toBe(true);
+  expect(result.inventoryPreserved).toBe(true);
+  expect(result.count).toBe(27);
 });

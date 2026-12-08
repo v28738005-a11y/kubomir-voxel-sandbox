@@ -151,6 +151,13 @@ const uiEventListenersDelegated = ![
   /addEventListener\(['"]gamepaddisconnected['"]/,
   /addEventListener\(['"]pointerlockchange['"]/
 ].some((pattern) => pattern.test(coreGameSource));
+const uiInputImplementationsDelegated =
+  /function pollGamepad\([^)]*\)\s*\{\s*return inputSystem\.update\(/.test(coreGameSource) &&
+  !/function\s+(?:keyDown|pointerDown|pointerMove|pointerEnd|bindTouchControls)\s*\(/.test(coreGameSource);
+const uiHudImplementationsDelegated =
+  /function showMsg\([^)]*\)\s*\{\s*return hudSystem\.showMessage\(/.test(coreGameSource) &&
+  /function buildHotbar\(\)\s*\{\s*return hudSystem\.buildHotbar\(\);\s*\}/.test(coreGameSource) &&
+  /function buildStats\(\)\s*\{\s*return hudSystem\.buildStats\(\);\s*\}/.test(coreGameSource);
 
 const worldModulePaths = [
   'src/world/index.js',
@@ -191,7 +198,7 @@ const report = {
   worldModulesRendererIndependent,
   uiCompositionValid,
   uiScreenImplementationsDelegated,
-  uiEventListenersDelegated,
+  uiEventListenersDelegated,\n  uiInputImplementationsDelegated,\n  uiHudImplementationsDelegated,
   markdownFilesChecked: markdownFiles.length,
   brokenMarkdownLinks
 };
@@ -207,7 +214,7 @@ assert.equal(legacyMonolithsRemoved, true, 'V8 content and V9 Adventure monolith
 assert.equal(worldModulesRendererIndependent, true, 'World modules must not import or reference Three.js');
 assert.equal(uiCompositionValid, true, 'Core must compose all UI feature factories');
 assert.equal(uiScreenImplementationsDelegated, true, 'Core must delegate screen and HUD rendering to UI modules');
-assert.equal(uiEventListenersDelegated, true, 'Keyboard, pointer, touch and gamepad listeners must be owned by the input system');
+assert.equal(uiEventListenersDelegated, true, 'Keyboard, pointer, touch and gamepad listeners must be owned by the input system');\nassert.equal(uiInputImplementationsDelegated, true, 'Input event handlers must be implemented by the input feature module');\nassert.equal(uiHudImplementationsDelegated, true, 'HUD message, hotbar and stat rendering must be implemented by the HUD feature module');
 assert.deepEqual(brokenMarkdownLinks, [], 'All local Markdown links must resolve');
 
 const reportDir = path.join(root, 'docs/reports');
