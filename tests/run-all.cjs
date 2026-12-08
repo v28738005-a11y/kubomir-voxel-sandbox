@@ -60,6 +60,7 @@ const checks = [
   ['saves: ordered IndexedDB writes and urgent snapshot fallback', 'tests/regression/test-save-queue.cjs'],
   ['dungeons: twelve blueprints and migration', 'tests/regression/test-v11-dungeons.cjs'],
   ['integration: adventure systems', 'tests/regression/test-v9-module.cjs'],
+  ['progression: story and village quests', 'tests/regression/test-quest-system.cjs'],
   ['rendering/audio: ESM module boundaries', 'tests/regression/test-rendering-modules.cjs'],
   ['gameplay/entities: ESM module boundaries', 'tests/regression/test-gameplay-entity-modules.cjs'],
   ['UI: ESM module boundaries', 'tests/regression/test-ui-modules.cjs'],
