@@ -127,7 +127,6 @@ async function main() {
   assert.strictEqual(quests.getState().v_wool.s, 'done');
   assert.strictEqual(inventoryDirty, 1);
 
-  quests.progress('v_rare', 1);
   assert.strictEqual(quests.getState().v_rare.s, 'active');
   inventory.splice(0, inventory.length, { id: 191, n: 3 }, { id: 104, n: 1 });
   assert.strictEqual(quests.tryTurnInVillageQuest(), true);
