@@ -97,6 +97,7 @@ kubomir/
 - `src/content/core-registry.js` — стабильные базовые ID блоков, предметов и текстур, извлечённые без перенумерации.
 - `src/content/catalog.js` и `src/content/expansion/` — каталоги, V8-регистрация, миграции ID сохранений и UI атласа.
 - `src/systems/adventure/index.js` — совместимый V9 installer; специализированная логика находится в `equipment.js`, `dungeons.js`, `events.js`, `exploration.js` и `persistence.js`.
+- `src/systems/quests.js` — базовые сюжетные и деревенские задания, прогресс, сохранение и награды; экран журнала находится в `src/ui/quest-journal.js`.
 - `assets/styles/main.css` — стили игрового интерфейса.
 - `assets/reference/dungeon-concept-sheet.png` — визуальный концепт-лист двенадцати подземелий.
 - `docs/reports/` — машинно-читаемые результаты проверок; исходные тесты находятся отдельно в `tests/`.
