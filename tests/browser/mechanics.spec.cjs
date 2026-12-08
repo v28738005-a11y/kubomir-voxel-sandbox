@@ -48,6 +48,7 @@ test('Ender Pearl launcher tracks one projectile, consumes in survival and start
     const mesh={position:{set(x,y,z){this.value=[x,y,z];}}};
     const launcher=createPearlLauncher({
       getHeld:()=>({id:12}),
+      itemId:12,
       getCooldown:()=>cooldown,
       setCooldown:value=>{cooldown=value;},
       getAim:()=>({origin:{x:1,y:2,z:3},yaw:0,pitch:0}),
@@ -62,7 +63,15 @@ test('Ender Pearl launcher tracks one projectile, consumes in survival and start
     const first=launcher.launch();
     const snapshot={cooldown,projectileCount:projectiles.length,projectile:projectiles[0],consumed,sounds,swings,meshPosition:mesh.position.value};
     const second=launcher.launch();
-    return {first,second,snapshot,cooldownAfterSecond:cooldown,messages};
+    let wrongTracked=0,wrongCooldown=0,wrongConsumed=0;
+    const wrongLauncher=createPearlLauncher({
+      getHeld:()=>({id:13}),itemId:12,getCooldown:()=>0,setCooldown:value=>{wrongCooldown=value;},
+      getAim:()=>({origin:{x:0,y:0,z:0},yaw:0,pitch:0}),
+      createMesh:()=>mesh,trackProjectile:()=>{wrongTracked++;},isSurvival:()=>true,
+      consumeHeld:()=>{wrongConsumed++;}
+    });
+    const wrongItem=wrongLauncher.launch();
+    return {first,second,wrongItem,wrongTracked,wrongCooldown,wrongConsumed,snapshot,cooldownAfterSecond:cooldown,messages};
   });
   expect(result.first).toBe(true);
   expect(result.second).toBe(false);
@@ -72,5 +81,9 @@ test('Ender Pearl launcher tracks one projectile, consumes in survival and start
   expect(result.snapshot.consumed).toBe(1);
   expect(result.snapshot.swings).toBe(1);
   expect(result.cooldownAfterSecond).toBe(1);
+  expect(result.wrongItem).toBe(false);
+  expect(result.wrongTracked).toBe(0);
+  expect(result.wrongCooldown).toBe(0);
+  expect(result.wrongConsumed).toBe(0);
   expect(result.messages).toContain('Жемчуг ещё не готов');
 });

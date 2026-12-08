@@ -3215,6 +3215,7 @@ function trackProjectile(projectile){
 }
 const pearlLauncher=createPearlLauncher({
   getHeld:held,
+  itemId:IT.ENDER_PEARL,
   getCooldown:()=>pearlCooldown,
   setCooldown:value=>{pearlCooldown=value;},
   getAim:()=>({origin:camera.position,yaw:P.yaw,pitch:P.pitch}),

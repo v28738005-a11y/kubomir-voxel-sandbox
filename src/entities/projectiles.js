@@ -241,6 +241,7 @@ export function createProjectileSystem(context = {}) {
 export function createPearlLauncher(context = {}) {
   const {
     getHeld=()=>null,
+    itemId=null,
     getCooldown=()=>0,
     setCooldown=()=>{},
     getAim=()=>null,
@@ -257,7 +258,7 @@ export function createPearlLauncher(context = {}) {
 
   function launch() {
     const stack=getHeld();
-    if(!stack||stack.id===undefined)return false;
+    if(!stack||stack.id!==itemId)return false;
     if(getCooldown()>0){onMessage('Жемчуг ещё не готов');return false;}
     const aim=getAim();
     if(!aim||!aim.origin)return false;
